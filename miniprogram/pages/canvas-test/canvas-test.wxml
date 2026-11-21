@@ -1,0 +1,32 @@
+<view class="test-stage">
+  <canvas type="webgl" id="testgl" class="test-gl"></canvas>
+
+  <!-- 与正式厨房一致的隐藏贴图画布数量，用来验证它们是否影响层级 -->
+  <block wx:if="{{withTex}}">
+    <canvas type="2d" id="t1" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t2" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t3" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t4" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t5" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t6" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t7" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t8" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t9" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t10" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t11" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t12" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t13" class="tex-canvas"></canvas>
+    <canvas type="2d" id="t14" class="tex-canvas"></canvas>
+  </block>
+
+  <view class="test-hud">顶部 HUD：如果你能看到这行字，说明普通 view 可以浮在 canvas 上</view>
+  <view class="test-panel {{withBlur ? 'with-blur' : ''}}">
+    <view>底部交互面板（{{withBlur ? '含 backdrop-filter' : '无滤镜'}}）</view>
+    <button size="mini">测试按钮</button>
+  </view>
+
+  <view class="test-toggles">
+    <view class="toggle" bindtap="toggleTex">{{withTex ? '移除隐藏贴图画布' : '加入14个隐藏贴图画布'}}</view>
+    <view class="toggle" bindtap="toggleBlur">{{withBlur ? '关闭 backdrop-filter' : '开启 backdrop-filter'}}</view>
+  </view>
+</view>

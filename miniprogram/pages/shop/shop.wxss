@@ -1,0 +1,23 @@
+.shop {position:fixed;inset:0;height:100%;padding:20rpx 22rpx calc(14rpx + env(safe-area-inset-bottom));box-sizing:border-box;background:#f7f3e9;display:flex;flex-direction:column;color:#394b3d}
+.shop-head {display:flex;justify-content:space-between;align-items:center;margin:8rpx 6rpx 24rpx}
+.shop-title {font:700 38rpx Georgia,"Songti SC",serif}
+.shop-coins {font-size:27rpx;color:#795c31;font-weight:600;font-variant-numeric:tabular-nums}
+.tabs {display:flex;gap:12rpx;margin-bottom:20rpx}
+.tab {flex:1;text-align:center;padding:19rpx 0;border-radius:14rpx;font-size:25rpx;background:#ede9dd;color:#6b6859;border:1px solid #ddd7c7}
+.tab-active {background:#425d4b;border-color:#425d4b;color:#fff8e9;font-weight:600}
+.shop-list {flex:1;min-height:0;height:0}
+.card {display:flex;align-items:center;gap:18rpx;padding:18rpx 14rpx;margin-bottom:16rpx;border-radius:18rpx;background:#fffdf7;border:1px solid #e1d8c6}
+.product-image {flex:none;width:124rpx;height:124rpx;border-radius:14rpx;background:#eee9dc}
+.card-info {flex:1;min-width:0}
+.card-name {font-size:27rpx;font-weight:600;color:#3f4e3d;line-height:1.3}
+.card-desc {margin-top:7rpx;font-size:22rpx;line-height:1.45;color:#7b705d}
+.card-sub {margin-top:7rpx;font-size:21rpx;color:#54735a}
+.card-actions {flex:none}
+.buy-btn {padding:18rpx 15rpx;border-radius:12rpx;font-size:23rpx;font-weight:600;background:#425d4b;color:#fffbef;white-space:nowrap}
+.buy-disabled {background:#e7dfd0;color:#8f8269}
+.buy-btn.owned {background:#e9eddf;color:#49644f;border:1px solid #b4c2a4}
+.owned-tag {font-size:23rpx;color:#54735a;white-space:nowrap;padding:8rpx}
+.shop-empty {text-align:center;padding:60rpx 0;color:#7b705d;font-size:25rpx}
+
+.try-btn{margin-bottom:12rpx;padding:14rpx 10rpx;text-align:center;font-size:23rpx;border:1px solid #a8b799;border-radius:12rpx;color:#425d4b;background:#f1f4e9;white-space:nowrap}
+.shop-hint{font-size:21rpx;color:#7b705d;margin:0 4rpx 16rpx}

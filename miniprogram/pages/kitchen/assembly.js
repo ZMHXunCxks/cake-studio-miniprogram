@@ -1,0 +1,606 @@
+// 组装工序：锯齿刀切三片 → 两层夹心（挤奶油→抹平→水果）→ 外层挤奶油 → 抹平
+// 奶油分两种状态：裱花袋挤出的"条纹奶油"与抹刀抹平后的"光滑奶油"，
+// 用两套蒙版同步此消彼长：抹平时条纹蒙版擦黑、光滑蒙版画白。
+const THREE = require('./libs/three.js')
+const { toNDC } = require('./core/touch-map.js')
+const { createFruitModel } = require('./core/fruit-models.js')
+const { disposeScene } = require('./core/dispose-scene.js')
+const { setBagPressure } = require('./core/bag-pressure.js')
+
+const PIPE_PHASES = ['fill1Pipe', 'fill2Pipe', 'coatPipe']
+const SPREAD_PHASES = ['fill1Spread', 'fill2Spread', 'coatSpread']
+const FRUIT_PHASES = ['fill1Fruit', 'fill2Fruit']
+const { CREAM_COLORS } = require('../../core/catalog.js')
+const { normalizeOrder } = require('../../core/orders.js')
+const { COUNTER_TOP } = require('./core/scene-kitchen.js')
+const DISC_SECTORS = 8
+const SIDE_SECTORS = 24
+const SIDE_BANDS = 3
+
+module.exports = {
+  createFruitModel(type) {
+    return createFruitModel(type, this.fruitAtlas, FRUIT_PHASES.includes(this.data.phase))
+  },
+
+  isAssemblyPhase() {
+    const p = this.data.phase
+    return PIPE_PHASES.indexOf(p) >= 0 || SPREAD_PHASES.indexOf(p) >= 0 || FRUIT_PHASES.indexOf(p) >= 0
+  },
+
+  // 蒙版与条纹纹理：整个组装过程复用这四张蒙版，每进入新阶段清空
+  initAssembly() {
+    if (!this.assemblyInit) this.assemblyInit = this.buildAssemblyTextures().catch(error => {
+      this.assemblyInit = null
+      throw error
+    })
+    return this.assemblyInit
+  },
+
+  async buildAssemblyTextures() {
+    const masks = {}
+    const defs = [
+      ['discRidge', 256, 256],
+      ['discSmooth', 256, 256],
+      ['sideRidge', 512, 256],
+      ['sideSmooth', 512, 256]
+    ]
+    const ids = defs.map(([key]) => '#tex-' + key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()))
+    const canvases = await Promise.all(ids.concat('#tex-stripe-top', '#tex-stripe-side')
+      .map(id => this.getCanvas(id)))
+    if (this._disposed) return
+
+    defs.forEach(([key, w, h], index) => {
+      const canvas = canvases[index]
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(0, 0, w, h)
+      masks[key] = { canvas, ctx, tex: new THREE.CanvasTexture(canvas), w, h }
+    })
+
+    // 顶面上的同心纹模拟挤出的奶油。
+    const topCanvas = canvases[4]
+    topCanvas.width = 256
+    topCanvas.height = 256
+    const tc = topCanvas.getContext('2d')
+    tc.fillStyle = '#ffffff'
+    tc.fillRect(0, 0, 256, 256)
+    tc.strokeStyle = '#dcdcdc'
+    tc.lineWidth = 5
+    for (let r = 12; r < 190; r += 16) {
+      tc.beginPath()
+      tc.arc(128, 128, r, 0, Math.PI * 2)
+      tc.stroke()
+    }
+    const topTex = new THREE.CanvasTexture(topCanvas)
+
+    // 侧面条纹：沿圆周一圈圈的横纹，像裱花袋绕蛋糕挤出来的
+    const sideCanvas = canvases[5]
+    sideCanvas.width = 512
+    sideCanvas.height = 256
+    const sc = sideCanvas.getContext('2d')
+    sc.fillStyle = '#ffffff'
+    sc.fillRect(0, 0, 512, 256)
+    sc.fillStyle = '#dcdcdc'
+    for (let y = 0; y < 256; y += 22) sc.fillRect(0, y, 512, 6)
+    const sideTex = new THREE.CanvasTexture(sideCanvas)
+
+    this.fillings.forEach((f) => {
+      f.ridge.material.map = topTex
+      f.ridge.material.alphaMap = masks.discRidge.tex
+      f.ridge.material.needsUpdate = true
+      f.smooth.material.alphaMap = masks.discSmooth.tex
+      f.smooth.material.needsUpdate = true
+    })
+    this.outer.top.ridge.material.map = topTex
+    this.outer.top.ridge.material.alphaMap = masks.discRidge.tex
+    this.outer.top.smooth.material.alphaMap = masks.discSmooth.tex
+    this.outer.side.ridge.material.map = sideTex
+    this.outer.side.ridge.material.alphaMap = masks.sideRidge.tex
+    this.outer.side.smooth.material.alphaMap = masks.sideSmooth.tex
+    ;[this.outer.top, this.outer.side].forEach((o) => {
+      o.ridge.material.needsUpdate = true
+      o.smooth.material.needsUpdate = true
+    })
+    this.asmMasks = masks
+    this.asmReady = true
+  },
+
+  clearMask(key) {
+    const mask = this.asmMasks[key]
+    mask.ctx.fillStyle = '#000000'
+    mask.ctx.fillRect(0, 0, mask.w, mask.h)
+    mask.tex.needsUpdate = true
+  },
+
+  fillMask(key) {
+    const mask = this.asmMasks[key]
+    mask.ctx.fillStyle = '#ffffff'
+    mask.ctx.fillRect(0, 0, mask.w, mask.h)
+    mask.tex.needsUpdate = true
+  },
+
+  // ---------- 切片 ----------
+  async onSliceTap() {
+    if (this.data.transitionTitle || this.data.phase !== 'slice' || this.data.cutting) return
+    this.setData({cutting:true, tip:'锯齿刀沿夹层横切，退刀后移片'})
+    const revision = this.workRevision
+    try {
+      await this.initAssembly()
+      if (this.workRevision !== revision || this._disposed || !this.data.cutting || this.data.phase !== 'slice') return
+      const index = 2-this.data.sliceCount
+      const cutY = this.cake.getWorldPosition(new THREE.Vector3()).y + this.SLICE_H*index
+      this.cutMotion = {start:Date.now(), index, cutY}
+    } catch (err) {
+      if (!this._disposed) this.setData({cutting:false,tip:'工具暂未就绪，请再切一次'})
+    }
+  },
+
+  advanceCut(now) {
+    const a = this.cutMotion
+    const t = Math.min(1, (now-a.start)/2100)
+    const knife = this.serrated
+    const entry = new THREE.Vector3(-.165,a.cutY,.171)
+    const exit = new THREE.Vector3(.165,a.cutY,.171)
+    const ease = v => v*v*(3-2*v)
+    if (t < .21) {
+      const u = ease(t/.21)
+      knife.position.lerpVectors(this.serratedHome,entry,u)
+      knife.position.y += .05*Math.sin(Math.PI*u)
+      knife.rotation.y = this.serratedHomeRot.y*(1-u)
+    } else if (t < .64) {
+      const u = (t-.21)/.43
+      knife.position.lerpVectors(entry,exit,ease(u))
+      knife.position.z += .018*Math.sin(10*Math.PI*u)
+      knife.rotation.y = 0
+    } else {
+      const u = ease(Math.min(1,(t-.64)/.30))
+      const retract = new THREE.Vector3(.20,a.cutY,.36)
+      if (u < .5) knife.position.lerpVectors(exit,retract,u*2)
+      else {
+        knife.position.lerpVectors(retract,this.serratedHome,(u-.5)*2)
+        knife.position.y += .055*Math.sin(Math.PI*(u-.5)*2)
+      }
+      knife.rotation.y = this.serratedHomeRot.y*u
+    }
+    if (t >= .74) {
+      const slice = this.slices[a.index]
+      if (!a.from) {
+        this.scene.attach(slice)
+        a.from = slice.position.clone()
+      }
+      const u = ease((t-.74)/.26)
+      const park = new THREE.Vector3(a.index===2 ? .34 : -.34,COUNTER_TOP+this.SLICE_H/2,.30)
+      slice.position.lerpVectors(a.from,park,u)
+      slice.position.y += .054*Math.sin(Math.PI*u)
+    }
+    if (t < 1) return
+    this.cutMotion = null
+    knife.position.copy(this.serratedHome)
+    knife.rotation.copy(this.serratedHomeRot)
+    const done = a.index===1
+    const phase = done ? 'fill1Pipe' : 'slice'
+    this.advancePhase({cutting:false,sliceCount:this.data.sliceCount+1,phase,stages:this.buildStagesFor(phase),
+      tip:done ? '选择本层奶油，在胚面上拖动裱花袋' : '第一片已放好，可以切第二刀'})
+    if (done) this.beginPipeStage(phase)
+  },
+
+  // ---------- 阶段目标 ----------
+  currentTargets(phase = this.data.phase) {
+    const p = phase
+    if (p === 'fill1Pipe' || p === 'fill1Spread' || p === 'fill1Fruit') {
+      return [{ kind: 'disc', ridge: this.fillings[0].ridge, smooth: this.fillings[0].smooth, maskR: 'discRidge', maskS: 'discSmooth' }]
+    }
+    if (p === 'fill2Pipe' || p === 'fill2Spread' || p === 'fill2Fruit') {
+      return [{ kind: 'disc', ridge: this.fillings[1].ridge, smooth: this.fillings[1].smooth, maskR: 'discRidge', maskS: 'discSmooth' }]
+    }
+    return [
+      { kind: 'side', ridge: this.outer.side.ridge, smooth: this.outer.side.smooth, maskR: 'sideRidge', maskS: 'sideSmooth' },
+      { kind: 'disc', ridge: this.outer.top.ridge, smooth: this.outer.top.smooth, maskR: 'discRidge', maskS: 'discSmooth' }
+    ]
+  },
+
+  beginPipeStage(phase = this.data.phase) {
+    // advancePhase 淡出期间 data.phase 仍是旧层，初始化必须使用即将进入的目标。
+    const targets = this.currentTargets(phase)
+    this.clearMask('discRidge')
+    this.clearMask('discSmooth')
+    this.clearMask('sideRidge')
+    this.clearMask('sideSmooth')
+    targets.forEach((t) => {
+      // 每个阶段重新绑定蒙版（已完成的夹心层已被固化，不受影响）
+      t.ridge.material.alphaMap = this.asmMasks[t.maskR].tex
+      t.smooth.material.alphaMap = this.asmMasks[t.maskS].tex
+      t.ridge.material.transparent = true
+      t.ridge.material.alphaTest = 0.35
+      t.smooth.material.transparent = true
+      t.smooth.material.alphaTest = 0.35
+      t.ridge.material.needsUpdate = true
+      t.smooth.material.needsUpdate = true
+      t.ridge.visible = true
+      t.smooth.visible = true
+    })
+    this.covered = {}
+    this._lastSpreadUi = 0
+    this.setData({ spreadProgress: 0, appliedCream:'', reworking:false, materialNote:'', viewMode: false })
+  },
+
+  assemblyHit(t) {
+    const p = toNDC(t.x, t.y, this.width, this.height)
+    const ndc = new THREE.Vector2(p.x, p.y)
+    this.raycaster.setFromCamera(ndc, this.camera)
+    const targets = this.currentTargets()
+    const objects = []
+    targets.forEach((tg) => { objects.push(tg.ridge, tg.smooth) })
+    const hits = this.raycaster.intersectObjects(objects, false)
+    if (!hits.length) return
+    const hit = hits[0]
+    const target = targets.find((tg) => tg.ridge === hit.object || tg.smooth === hit.object)
+    if (!target) return
+
+    return { hit, target }
+  },
+
+  assemblyTouch(t) {
+    if (this.data.reworking || this.sliceAnims.length) return
+    const result = this.assemblyHit(t)
+    if (!result) return
+    const {hit,target} = result
+    const phase = this.data.phase
+    if (FRUIT_PHASES.indexOf(phase) >= 0) return this.placeFruit(hit, target)
+    if (PIPE_PHASES.indexOf(phase) >= 0) return this.paintCream(hit, target, 'pipe')
+    return this.paintCream(hit, target, 'spread')
+  },
+
+  paintCream(hit, target, mode) {
+    if (!hit.uv || this.data.reworking) return
+    if (mode === 'pipe' && !this.data.appliedCream) {
+      const color = CREAM_COLORS.find(c => c.key === this.data.creamColor)
+      this.currentTargets().forEach(t => {
+        t.smooth.material.color.set(color.value)
+        t.ridge.material.color.set(color.value)
+      })
+      this.creamColorValue = color.value
+      const wrong = this.data.order && color.key !== this.data.order.cream
+      this.setData({appliedCream: color.key, materialNote: wrong ? '这层用了'+color.name+'，订单需要'+this.data.order.creamName+'。请刮净重挤。' : '本层已挤入'+color.name})
+    }
+    const isSide = target.kind === 'side'
+    const maskR = this.asmMasks[target.maskR]
+    const maskS = this.asmMasks[target.maskS]
+
+    const paint = (mask, color) => {
+      const x = hit.uv.x * mask.w
+      const y = (1 - hit.uv.y) * mask.h
+      const r = isSide ? 26 : 22
+      mask.ctx.fillStyle = color
+      mask.ctx.beginPath()
+      mask.ctx.arc(x, y, r, 0, Math.PI * 2)
+      mask.ctx.fill()
+      if (isSide) {
+        if (x < r) {
+          mask.ctx.beginPath(); mask.ctx.arc(x + mask.w, y, r, 0, Math.PI * 2); mask.ctx.fill()
+        }
+        if (x > mask.w - r) {
+          mask.ctx.beginPath(); mask.ctx.arc(x - mask.w, y, r, 0, Math.PI * 2); mask.ctx.fill()
+        }
+      }
+      mask.tex.needsUpdate = true
+    }
+
+    if (mode === 'pipe') {
+      paint(maskR, '#ffffff')
+    } else {
+      // 抹平：条纹擦掉、光滑补上，同一笔同时更新两张蒙版
+      paint(maskR, '#000000')
+      paint(maskS, '#ffffff')
+    }
+
+    // 工具姿态：裱花袋嘴指向涂抹点；抹刀顶面平贴、侧面直立
+    const point = hit.point
+    const center = new THREE.Vector3()
+    this.cake.getWorldPosition(center)
+    if (mode === 'pipe') {
+      const up = isSide
+        ? new THREE.Vector3(point.x - center.x, 0, point.z - center.z).normalize()
+        : new THREE.Vector3(0, 1, 0)
+      const now = Date.now()
+      if (!this.creamStroke) this.creamStroke = { start: now }
+      this.creamStroke.lastPaint = now
+      this.creamStroke.point = point.clone()
+      this.creamStroke.normal = up
+      this.creamStroke.release = null
+      this.bag.visible = true
+      this.bag.position.copy(point).addScaledVector(up, .017)
+      const dir = point.clone().sub(this.bag.position).normalize()
+      // 袋嘴在局部 -X，让它对准涂抹点
+      this.bag.quaternion.setFromUnitVectors(new THREE.Vector3(-1, 0, 0), dir)
+    } else {
+      const yaw = Math.atan2(point.x - center.x, point.z - center.z)
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+      const qTilt = new THREE.Quaternion().setFromAxisAngle(
+        new THREE.Vector3(1, 0, 0),
+        isSide ? -Math.PI / 2 : 0  // 侧面直立且手柄朝上，顶面平贴
+      )
+      this.spatula.quaternion.copy(qYaw).multiply(qTilt)
+      // 抹刀贴表面但不能穿模：侧面沿外法线让出刀身厚度，顶面微微抬起
+      if (isSide) {
+        const outward = new THREE.Vector3(point.x - center.x, 0, point.z - center.z).normalize()
+        this.spatula.position.copy(point).addScaledVector(outward, 0.03)
+      } else {
+        this.spatula.position.copy(point)
+        this.spatula.position.y += 0.006
+      }
+    }
+
+    // 覆盖率统计
+    if (isSide) {
+      const sector = Math.floor(hit.uv.x * SIDE_SECTORS)
+      const band = Math.floor(hit.uv.y * SIDE_BANDS)
+      this.covered['s' + sector + '_' + band] = true
+    } else {
+      const dx = hit.uv.x - 0.5
+      const dy = hit.uv.y - 0.5
+      const ring = Math.sqrt(dx * dx + dy * dy) < 0.25 ? 0 : 1
+      const sector = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2)) * DISC_SECTORS) % DISC_SECTORS
+      this.covered['d' + ring + '_' + sector] = true
+    }
+
+    const total = this.data.phase.indexOf('coat') === 0
+      ? SIDE_SECTORS * SIDE_BANDS + DISC_SECTORS * 2
+      : DISC_SECTORS * 2
+    const p = Math.min(100, Math.round((Object.keys(this.covered).length / total) * 100))
+    const now = Date.now()
+    if (p !== this.data.spreadProgress && (p >= 80 || now - (this._lastSpreadUi || 0) > 100)) {
+      this._lastSpreadUi = now
+      this.setData({ spreadProgress: p })
+    }
+  },
+
+  advanceCreamStroke(now) {
+    const stroke = this.creamStroke
+    if (!stroke) return
+    const active = this.gesture && this.gesture.kind === 'paint' && !this.data.viewMode
+    if (!active && !stroke.release && now - stroke.lastPaint > 120) stroke.release = now
+    const release = stroke.release ? Math.min(1, (now - stroke.release) / 180) : 0
+    const rhythm = .52 + .48 * Math.sin((now - stroke.start) / 520 * Math.PI * 2)
+    setBagPressure(this.bag, Math.max(.15, rhythm) * (1 - release))
+    this.bag.position.copy(stroke.point).addScaledVector(stroke.normal, .017 + release * .08)
+    if (release === 1) {
+      this.creamStroke = null
+      this.bag.visible = false
+    }
+  },
+
+  advanceLayers(now) {
+    for (let i = this.sliceAnims.length - 1; i >= 0; i--) {
+      const animation = this.sliceAnims[i]
+      const progress = Math.min(1, Math.max(0, (now - animation.start) / 540))
+      const ease = progress * progress * (3 - 2 * progress)
+      animation.mesh.position.lerpVectors(animation.from, animation.target, ease)
+      animation.mesh.position.y += .045 * Math.sin(progress * Math.PI)
+      if (progress === 1) {
+        animation.mesh.position.copy(animation.target)
+        this.sliceAnims.splice(i, 1)
+      }
+    }
+  },
+
+  onPipeDone() {
+    if (PIPE_PHASES.indexOf(this.data.phase) < 0 || this.data.reworking) return
+    if (this.data.spreadProgress < 80) {
+      wx.showToast({ title: '奶油还没挤满，覆盖到 80% 再抹平', icon: 'none' })
+      return
+    }
+    const next = this.data.phase.replace('Pipe', 'Spread')
+    this.creamLayers = this.creamLayers || {}
+    this.creamLayers[next.replace('Spread','')] = this.data.appliedCream
+    this.covered = {}
+    // 挤完奶油就把裱花袋放回案板，抹平是抹刀的工作
+    this.resetRosetteMotion(false)
+    this.advancePhase({
+      phase: next,
+      spreadProgress: 0,
+      tip: '现在拿抹刀抹平：顶面平贴、侧面直立，把纹路抹掉',
+      stages: this.buildStagesFor(next)
+    })
+  },
+
+  onSpreadDone() {
+    if (SPREAD_PHASES.indexOf(this.data.phase) < 0) return
+    if (this.data.spreadProgress < 85) {
+      wx.showToast({ title: '还没抹匀，覆盖到 85% 才算抹平', icon: 'none' })
+      return
+    }
+    const phase = this.data.phase
+    const coverage = this.data.spreadProgress
+    if (phase === 'coatSpread') {
+      // 外层收尾：全部转为光滑奶油
+      this.fillMask('discSmooth')
+      this.fillMask('sideSmooth')
+      this.clearMask('discRidge')
+      this.clearMask('sideRidge')
+      this.resetRosetteMotion(false)
+      this.spatula.position.copy(this.spatulaHome)
+      this.spatula.rotation.copy(this.spatulaHomeRot)
+      this.advancePhase({
+        phase: 'pipe',
+        stages: this.buildStagesFor('pipe'),
+        tip: '外层抹平了。按客人要求挤 ' + normalizeOrder(this.data.order).rosettes + ' 朵奶油花'
+      })
+      this.outer.lip.visible = true
+      this.coatCoverage = coverage
+      return
+    }
+    const next = phase.replace('Spread', 'Fruit')
+    this.fruitCount = 0
+    // 关键修复：这层夹心已抹平，固化成独立奶油面。
+    // 否则进入下一层时蒙版被清空，这层奶油会跟着消失
+    const target = this.currentTargets()[0]
+    target.ridge.visible = false
+    target.smooth.material.alphaMap = null
+    target.smooth.material.map = null
+    target.smooth.material.transparent = false
+    target.smooth.material.alphaTest = 0
+    target.smooth.material.needsUpdate = true
+    target.smooth.visible = true
+    // 每抹完一步，抹刀放回案板原位
+    this.spatula.position.copy(this.spatulaHome)
+    this.spatula.rotation.copy(this.spatulaHomeRot)
+    this.advancePhase({
+      phase: next,
+      fruitCount: 0, materialNote:'',
+      tip: '本层要求：' + normalizeOrder(this.data.order).fillingText
+    })
+    if (!normalizeOrder(this.data.order).fillings.length) this.onNextLayer()
+  },
+
+  onSelectFruit(e) {
+    if (FRUIT_PHASES.includes(this.data.phase) && !this.data.reworking) {
+      this.selectMaterial(e.currentTarget.dataset.type, this.data.fillingOptions, 'fruitType')
+    }
+  },
+
+  placeFruit(hit, target) {
+    if (!this.data.fillingOptions.some(item => item.key === this.data.fruitType && item.owned !== false)) return
+    const index = this.data.phase === 'fill1Fruit' ? 0 : 1
+    const group = this.fillings[index].fruits
+    const local = group.worldToLocal(hit.point.clone())
+    if (Math.sqrt(local.x * local.x + local.z * local.z) > 0.14) return
+    if (group.children.some(child => Math.hypot(child.position.x-local.x,child.position.z-local.z)<.023)) return
+    const fruit = this.createFruitModel(this.data.fruitType)
+    fruit.userData.type = this.data.fruitType
+    fruit.position.set(local.x, local.y - .0012, local.z)
+    group.add(fruit)
+    this.dropFruit(fruit)
+    this.fruitCount = (this.fruitCount || 0) + 1
+    // 记录每层用了什么水果，出品评分时核对订单要求
+    this.fruitLayers = this.fruitLayers || [{}, {}]
+    const rec = this.fruitLayers[index]
+    rec[this.data.fruitType] = (rec[this.data.fruitType] || 0) + 1
+    this.setData({ fruitCount: this.fruitCount, materialNote: this.hasWrongFruit(index) ? '夹心中有订单以外的材料，可取走错料。' : '' })
+  },
+
+  dropFruit(mesh) {
+    mesh.userData.restY = mesh.position.y
+    this.fruitDrops = this.fruitDrops || []
+    this.fruitDrops.push({ mesh, start: Date.now(), scale: mesh.scale.clone() })
+    mesh.position.y += .065
+    if (mesh.userData.contactShadow) mesh.userData.contactShadow.visible = false
+  },
+
+  hasWrongFruit(index) {
+    const rec = this.fruitLayers && this.fruitLayers[index]
+    return this.data.order && rec && Object.keys(rec).some(key => !normalizeOrder(this.data.order).fillings.some(item => item.key === key) && rec[key]>0)
+  },
+
+  onClearCream() {
+    if (!PIPE_PHASES.includes(this.data.phase) || !this.data.appliedCream || this.rework) return
+    this.rework = {kind:'cream',start:Date.now(), column:0}
+    this.setData({reworking:true,materialNote:'正在刮净本层奶油…'})
+  },
+
+  onClearFruit() {
+    if (!FRUIT_PHASES.includes(this.data.phase) || !this.data.fruitCount || this.rework) return
+    const index = this.data.phase==='fill1Fruit' ? 0 : 1
+    const group = this.fillings[index].fruits
+    const wrong = this.hasWrongFruit(index)
+    const items = group.children.filter(c => !wrong || !normalizeOrder(this.data.order).fillings.some(item => item.key === c.userData.type))
+    this.fruitDrops = (this.fruitDrops || []).filter(d => !items.includes(d.mesh))
+    this.rework = {kind:'fruit',start:Date.now(),index,group,items}
+    this.setData({reworking:true,materialNote:wrong ? '正在取走错料…' : '正在取走本层夹心…'})
+  },
+
+  advanceIngredients(now) {
+    if (this.fruitDrops) this.fruitDrops = this.fruitDrops.filter(({ mesh, start, scale }) => {
+      const progress = Math.min(1, Math.max(0, (now - start) / 480))
+      const fall = Math.min(1, progress / .72)
+      const settle = Math.max(0, (progress - .72) / .28)
+      const squash = Math.sin(settle * Math.PI) * .10
+      mesh.position.y = mesh.userData.restY + .065 * (1 - fall * fall)
+      mesh.scale.copy(scale).multiply(new THREE.Vector3(1 + squash / 2, 1 - squash, 1 + squash / 2))
+      if (mesh.userData.contactShadow) mesh.userData.contactShadow.visible = fall === 1
+      return progress < 1
+    })
+    const a = this.rework
+    if (!a) return
+    const u = Math.min(1,(now-a.start)/650)
+    if (a.kind==='cream') {
+      const current = Math.ceil(u*256)
+      for (const key of Object.keys(this.asmMasks)) {
+        const m = this.asmMasks[key]
+        m.ctx.fillStyle = '#000'
+        m.ctx.fillRect(a.column*m.w/256,0,(current-a.column)*m.w/256,m.h)
+        m.tex.needsUpdate = true
+      }
+      a.column = current
+      const target = this.currentTargets().find(t=>t.kind==='disc').ridge
+      target.getWorldPosition(this.spatula.position)
+      this.spatula.position.x += .15-.30*u
+      this.spatula.position.y += .007
+      this.spatula.rotation.set(0,-.7,0)
+      if (u===1) {
+        this.spatula.position.copy(this.spatulaHome)
+        this.spatula.rotation.copy(this.spatulaHomeRot)
+        this.bag.position.copy(this.bagHome)
+        this.bag.rotation.copy(this.bagHomeRot)
+        this.beginPipeStage(this.data.phase)
+      }
+    } else {
+      a.items.forEach(mesh => {
+        mesh.position.y = mesh.userData.restY + .065*u
+        mesh.scale.setScalar(1-u)
+      })
+      if (u===1) {
+        const rec = this.fruitLayers[a.index]
+        a.items.forEach(mesh => {
+          a.group.remove(mesh)
+          rec[mesh.userData.type]--
+          disposeScene(mesh)
+        })
+        this.fruitCount = a.group.children.length
+        this.setData({reworking:false,fruitCount:this.fruitCount,materialNote:'可以重新摆放夹心'})
+      }
+    }
+    if (u===1) this.rework = null
+  },
+
+  fitLayer(sliceIndex, filled) {
+    const slice = this.slices[sliceIndex]
+    const pos = slice.geometry.attributes.position
+    for (let i=0; i<pos.count; i++) {
+      if (pos.getY(i)<0) pos.setY(i,-this.SLICE_H/2+(filled ? .014 : 0))
+    }
+    pos.needsUpdate = true
+    slice.geometry.computeBoundingSphere()
+    this.fillings[sliceIndex-1].seam.visible = filled
+  },
+
+  onNextLayer() {
+    if (FRUIT_PHASES.indexOf(this.data.phase) < 0 || this.data.reworking || this.sliceAnims.length) return
+    const required = normalizeOrder(this.data.order).fillings.reduce((sum, item) => sum + item.count, 0)
+    if ((this.fruitCount || 0) < required) {
+      wx.showToast({ title: '本层需要 ' + required + ' 份夹心材料', icon: 'none' })
+      return
+    }
+    const isFirst = this.data.phase === 'fill1Fruit'
+    const sliceIndex = isFirst ? 1 : 2
+    // 盖回去时重新挂到蛋糕层级下，才会跟着转盘一起转
+    const slice = this.slices[sliceIndex]
+    this.fitLayer(sliceIndex,required > 0)
+    this.cake.attach(slice)
+    this.sliceAnims.push({
+      mesh: slice, start: Date.now(), from: slice.position.clone(),
+      target: new THREE.Vector3(0, this.SLICE_H * (sliceIndex + 0.5), 0)
+    })
+    const next = isFirst ? 'fill2Pipe' : 'coatPipe'
+    this.advancePhase({
+      phase: next,
+      stages: this.buildStagesFor(next),
+      tip: isFirst
+        ? '第二层夹心：' + normalizeOrder(this.data.order).fillingText
+        : '最后挤外层奶油：侧面和顶面都要挤到，裱花袋挤出来是带纹路的'
+    })
+    this.beginPipeStage(next)
+  }
+}

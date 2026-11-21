@@ -1,0 +1,41 @@
+<view class="shop">
+  <view class="shop-head">
+    <view class="shop-title">材料商城</view>
+    <view class="shop-coins">金币 {{coins}}</view>
+  </view>
+
+  <view class="tabs">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="key"
+      class="tab {{tab === item.key ? 'tab-active' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="onTab"
+    >{{item.name}}</view>
+  </view>
+
+  <view class="shop-hint">点图片看大图。夹心每次购买 2 份，每做一张蛋糕用 1 份；顶饰和布置永久拥有。</view>
+  <scroll-view scroll-y class="shop-list">
+    <view class="card" wx:for="{{items}}" wx:key="key">
+      <image class="product-image" src="{{item.image}}" mode="aspectFit" data-key="{{item.key}}" bindtap="onPreviewImage" lazy-load></image>
+      <view class="card-info">
+        <view class="card-name">{{item.name}}</view>
+        <view class="card-desc">{{item.desc}}</view>
+        <view class="card-sub" wx:if="{{item.isEnv && item.owned}}">{{item.envOn ? '已布置在厨房里' : '已撤下'}}</view>
+        <view class="card-sub" wx:if="{{item.consumable}}">库存 {{item.quantity}} 份 · 每张蛋糕用 1 份</view>
+        <view class="card-sub" wx:if="{{!item.isEnv && !item.consumable && item.owned}}">已解锁，制作时可选</view>
+      </view>
+      <view class="card-actions">
+        <view class="try-btn" data-key="{{item.key}}" bindtap="onTry">{{item.isEnv ? "放进厨房看看" : "放在蛋糕上看看"}}</view>
+        <view wx:if="{{!item.owned || item.consumable}}" class="buy-btn {{item.affordable ? '' : 'buy-disabled'}}" data-key="{{item.key}}" bindtap="onBuy">
+          {{item.price}} 金币{{item.consumable ? " / 2 份" : ""}}
+        </view>
+        <view wx:if="{{item.owned && item.isEnv}}" class="buy-btn owned" data-key="{{item.key}}" bindtap="onToggleEnv">
+          {{item.envOn ? '撤下' : '布置'}}
+        </view>
+        <view wx:if="{{item.owned && !item.isEnv && !item.consumable}}" class="owned-tag">已拥有</view>
+      </view>
+    </view>
+    <view class="shop-empty" wx:if="{{items.length === 0}}">这个分类暂时没有商品</view>
+  </scroll-view>
+</view>

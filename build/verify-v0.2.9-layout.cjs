@@ -1,0 +1,354 @@
+// 开发者工具集成验收。按钮/输入/称重走WXML事件；画圈走触摸处理；
+// 涂抹覆盖通过真实paintCream绘制蒙版加速，不伪造覆盖率、摆放数量或结算。
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const automator=require('miniprogram-automator');
+const Jimp=require('jimp');
+const {CATALOG}=require('../miniprogram/core/catalog.js');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const version = /version: '([^']+)'/.exec(fs.readFileSync(__dirname+'/../miniprogram/app.js','utf8'))[1];
+const report={suite:'ordinary-and-overlay',version,checks:[],exceptions:[],method:'微信开发者工具，从零金币首页接普通单，称料、烤胚、切片后退出并续做，直到出品。按钮、称量和输入走 WXML 事件，搅拌用脚本触摸，涂抹使用实际蒙版，裱花用射线放置并推进动画。弹层使用视口实测和截图。'};
+let m,page,snapshot;
+const check=(name,pass,detail)=>{report.checks.push({name,pass,detail});console.log(pass?'PASS':'FAIL',name,JSON.stringify(detail||''));assert.ok(pass,name);};
+async function until(condition, name, timeout=12000) {
+ const deadline=Date.now()+timeout;
+ do {
+  if(await condition())return;
+  await wait(180);
+ }while(Date.now()<deadline);
+ throw new Error('等待超时：'+name);
+}
+async function screenshot(options) {
+ for(let attempt=0;attempt<3;attempt++){
+  try { return await m.screenshot(options); }
+  catch(error){if(attempt===2||!error.message.includes('timeout'))throw error;await wait(260);}
+ }
+}
+// Measure the viewport and all named elements in one WebView layout pass.
+async function measureSheet(selectors) {
+ const [viewport,canvas,...groups]=await m.evaluate(selectors=>new Promise(resolve=>{
+  const query=wx.createSelectorQuery();
+  query.selectViewport().boundingClientRect();
+  query.select('#glcanvas').boundingClientRect();
+  for(const selector of selectors)query.selectAll(selector).boundingClientRect();
+  query.exec(resolve);
+ }),Object.values(selectors));
+ const elements=Object.fromEntries(Object.keys(selectors).map((name,index)=>[name,groups[index]]));
+ return {viewport,canvas,elements};
+}
+function fits(rect,container) {
+ const tolerance=.5; // The viewport is rounded to CSS pixels; element edges can be fractional.
+ return rect&&container&&rect.width>0&&rect.height>0&&
+  rect.left>=container.left-tolerance&&rect.top>=container.top-tolerance&&
+  rect.right<=container.left+container.width+tolerance&&rect.bottom<=container.top+container.height+tolerance;
+}
+function sheetFits({viewport,elements},rowCount) {
+ return Object.entries(elements).every(([name,rects])=>
+  rects.length===(name==='rows'?rowCount:1)&&rects.every(rect=>fits(rect,viewport)));
+}
+async function tap(selector='.op-main'){
+ await until(async()=>!!(await page.$(selector)),selector);
+ const el=await page.$(selector);assert.ok(el,selector);await el.tap();await wait(350);
+}
+async function usePage(path){
+ const limit=Date.now()+9000;
+ do {
+  page=await m.currentPage();
+  if(page&&page.path===path)return;
+  await wait(180);
+ }while(Date.now()<limit);
+ throw new Error('Route did not open: '+path);
+}
+async function shot(name) {
+ const path=__dirname+'/v'+version+'-'+name+'.png';
+ for(let attempt=0;attempt<3;attempt++){
+  try {
+   await m.evaluate(()=>(() => {const p=getCurrentPages().pop();if(p.renderFrame)p.renderFrame();else if(p.renderPreview)p.renderPreview()})());
+   await screenshot({path});
+   break;
+  } catch(error) {
+   if(attempt===2||!error.message.includes('timeout'))throw error;
+  }
+ }
+ const {bitmap}=await Jimp.read(path);
+ const colors=new Set();
+ let dark=0,total=0;
+ for(let y=Math.round(bitmap.height*.30);y<bitmap.height*.52;y+=4)
+  for(let x=Math.round(bitmap.width*.06);x<bitmap.width*.94;x+=4){
+   const i=(y*bitmap.width+x)*4;
+   const [r,g,b]=bitmap.data.subarray(i,i+3);
+   colors.add((r>>4)*256+(g>>4)*16+(b>>4));
+   if(Math.max(r,g,b)<32)dark++;
+   total++;
+  }
+ check(name+' 截图有可见场景',colors.size>=15&&dark/total<.18,{colors:colors.size,darkRatio:dark/total});
+}
+async function dragAtWork(label) {
+ await wait(500);
+ const el=await page.$('#glcanvas');
+ const rect=await m.evaluate(()=>{const p=getCurrentPages().pop(),r=p.canvasRect;
+  return {left:r.left,top:r.top,width:p.width,height:p.height,phi:p.workOrbit.sphere.phi};
+ });
+ const position=(x,y)=>({touches:[{x,y,clientX:rect.left+x,clientY:rect.top+y,pageX:rect.left+x,pageY:rect.top+y}]});
+ await el.touchstart(position(8,rect.height-6));
+ await el.touchmove(position(45,6));
+ await el.touchend();
+ await wait(240);
+ const top=await m.evaluate(()=>{const p=getCurrentPages().pop();return p.workOrbit.sphere.phi;});
+ if (top===rect.phi) {
+  // The DevTools native canvas may ignore synthetic element touch events.
+  await m.evaluate(()=>{const p=getCurrentPages().pop();const r=p.canvasRect;const at=(x,y)=>({touches:[{clientX:r.left+x,clientY:r.top+y}]});
+   p.onTouchStart(at(8,p.height-6));p.onTouchMove(at(45,6));p.onTouchEnd();});
+ }
+ check(label+' 上拖/下拖取景保持在操作对象',await m.evaluate(initial=>{
+  const p=getCurrentPages().pop(),high=p.workOrbit.sphere.phi;
+  p.dragCamera(0,Number.NaN);
+  const invalidIgnored=p.workOrbit.sphere.phi===high;
+  p.dragCamera(-150,2400);
+  const low=p.workOrbit.sphere.phi;
+  const target=p.workOrbit.view.target.clone().project(p.camera);
+  return high>initial&&low<initial&&invalidIgnored&&Math.abs(target.x)<.001&&Math.abs(target.y)<.001;
+ },rect.phi),{wxmlDrag:top!==rect.phi});
+ await shot(label==='蛋黄糊'?'yolk-tilt':'assembly-tilt');
+ await tap('.hud-btn');
+ check(label+' 回操作位取景恢复',await m.evaluate(initial=>{
+  const p=getCurrentPages().pop();return !p.cameraMove&&p.workOrbit.sphere.phi===initial&&!p.data.viewMode&&!p.data.renderPaused&&p.webglRenderer.info.render.calls>10;
+ },rect.phi));
+}
+async function phase(want){await until(async()=>{
+ const current=(await page.data()).phase;
+ if(current!==want)await m.evaluate(()=>(() => {const p=getCurrentPages().pop();if(p.renderFrame)p.renderFrame();else if(p.renderPreview)p.renderPreview()})());
+ return current===want && !(await page.data()).transitionTitle;
+},want);const got=(await page.data()).phase;check('阶段 '+want,got===want,got);}
+async function stir(){
+ await wait(650);
+ const stirResult=await m.evaluate(async()=>{
+  const p=getCurrentPages().pop(); const expected=p.data.phase;
+  p.advanceCamera(Date.now());
+  if(p.cameraMove)p.advanceCamera(Date.now()+500);
+  const center=p.getScreenCenter(p.currentBowl().group),radius=51;
+  p.onTouchStart({touches:[{x:center.x+radius,y:center.y}]});
+  for(let i=1;i<=118&&p.data.phase===expected;i++){
+   await new Promise(r=>setTimeout(r,24));
+   p.onTouchMove({touches:[{x:center.x+Math.cos(i*.12)*radius,y:center.y+Math.sin(i*.12)*radius}]});
+  }
+  const result={expected,actual:p.data.phase,progress:p.data.stirProgress,gesture:p.gesture&&p.gesture.kind};
+  p.onTouchEnd();
+  return result;
+ });
+ await until(async()=>(await page.data()).phase!==stirResult.expected,'搅拌完成后提交下一阶段');
+}
+async function paint(){
+ await m.evaluate(async()=>{
+  const p=getCurrentPages().pop();const mode=p.data.phase.endsWith('Pipe')?'pipe':'spread';
+  let last;
+  for(const target of p.currentTargets()){
+   if(target.kind==='side'){
+    for(let s=0;s<24;s++)for(let b=0;b<3;b++){
+     const u=(s+.5)/24,v=(b+.5)/3;
+     const point=p.camera.position.clone().set(Math.sin(u*Math.PI*2)*.157,(v-.5)*.142,Math.cos(u*Math.PI*2)*.157);
+     target.ridge.localToWorld(point);
+     last={hit:{uv:{x:u,y:v},point},target};p.paintCream(last.hit,target,mode);
+    }
+   }else{
+    for(const r of [.12,.4])for(let s=0;s<32;s++){
+     const u=.5+Math.cos(s*Math.PI/16)*r,v=.5+Math.sin(s*Math.PI/16)*r;
+     const point=p.camera.position.clone().set((u-.5)*.304,(v-.5)*.304,0);
+     target.ridge.localToWorld(point);
+     last={hit:{uv:{x:u,y:v},point},target};p.paintCream(last.hit,target,mode);
+    }
+   }
+  }
+  await new Promise(r=>setTimeout(r,130));p.paintCream(last.hit,last.target,mode);
+ });
+ const phaseNow=(await page.data()).phase;
+ if(phaseNow.endsWith('Pipe')){
+  check(phaseNow+' 袋身挤压且花嘴贴合落点',await m.evaluate(()=>{
+   const p=getCurrentPages().pop(),stroke=p.creamStroke;
+   if(!stroke)return false;
+   stroke.release=null;stroke.lastPaint=stroke.start+130;
+   p.advanceCreamStroke(stroke.start+130);
+   return p.bag.visible&&p.bag.userData.pressure>.9&&p.bag.position.distanceTo(stroke.point)<.02;
+  }));
+ }
+ check('真实蒙版覆盖率达标',(await page.data()).spreadProgress>=85,(await page.data()).spreadProgress);
+}
+async function place(finishing){
+ await wait(700);
+ return m.evaluate((isFinishing)=>{
+  const p=getCurrentPages().pop();p.advanceCamera(Date.now());p.advanceCamera(Date.now()+500);
+  p.scene.updateMatrixWorld(true);p.camera.updateMatrixWorld();
+  const target=isFinishing?p.outer.top.smooth:p.currentTargets()[0].smooth;
+  for(let i=0;i<8;i++){
+   const angle=i*Math.PI/4;
+   const radius=p.data.phase==='deco'?.133:.09;
+   const point=p.camera.position.clone().set(Math.cos(angle)*radius,Math.sin(angle)*radius,.001);
+   target.localToWorld(point);point.project(p.camera);
+   const t={x:(point.x*.5+.5)*p.width,y:(-.5*point.y+.5)*p.height};
+   p.onTouchStart({touches:[t]});p.onTouchEnd();
+  }
+  p.onTouchEnd();return isFinishing?p.data.rosetteCount:p.fruitCount;
+ },finishing);
+}
+
+async function layout(label) {
+ await wait(220);
+ const info = await m.evaluate(() => new Promise(resolve => {
+  const p=getCurrentPages().pop();
+  wx.createSelectorQuery().selectAll('.stage,.canvas-viewport,.hud-top,.steps,.order-line,.hud-tip,.op-panel,.preview-page,.preview-viewport,.preview-controls,.preview-tools,.home,.footer')
+   .boundingClientRect().exec(result => resolve({width:p.width,height:p.height,rect:p.canvasRect,layout:result[0]}));
+ }));
+ const base=info.layout.find(row=>row.top===0&&row.left===0&&row.height>400);
+ const max=base?.bottom||834.4;
+ check(label+' 主界面所有区块在一屏内',info.layout.every(row=>row.top>=-.5&&row.bottom<=max+1),info.layout.map(row=>({top:row.top,bottom:row.bottom,height:row.height})));
+ if(info.rect)check(label+' 原生画布尺寸和触摸矩形一致',Math.abs(info.rect.height-info.height)<1);
+}
+async function placeRequired(kind, count, offset=0) {
+ return m.evaluate(({kind,count,offset})=>{
+  const p=getCurrentPages().pop();p.frameWork(false);p.scene.updateMatrixWorld(true);
+  const target=kind==='fruit'?p.currentTargets()[0].smooth:p.outer.top.smooth;
+  for(let i=0;i<count;i++){
+   const index=i+offset;
+   let x,y;
+   if(kind==='fruit'){const a=index*Math.PI/2;x=Math.cos(a)*.075;y=Math.sin(a)*.075;}
+   else if(kind==='flower'){x=index<2?-.116:.116;y=index%2?-.046:.046;}
+   else {x=0;y=.119;}
+   const point=p.camera.position.clone().set(x,y,.001);target.localToWorld(point);point.project(p.camera);
+   const touch={x:(point.x*.5+.5)*p.width,y:(.5-point.y*.5)*p.height};
+   p.onTouchStart({touches:[touch]});p.onTouchEnd();
+  }
+  return kind==='fruit'?p.data.fruitCount:kind==='flower'?p.pipeQueue.length+(p.pipeMotion?1:0):p.data.decoCount;
+ },{kind,count,offset});
+}
+async function finishFlowers() {
+ return m.evaluate(()=>{
+  const p=getCurrentPages().pop();if(p.stopLoop)p.stopLoop();p.stopLoop=null;
+  let observed=0;
+  try {
+   while(p.pipeMotion||p.pipeQueue.length){
+    if(!p.pipeMotion)p.startRosette(Date.now());
+    for(const ms of [100,390,640,890,1010]){
+     if(!p.pipeMotion)break;
+     p.pipeMotion.start=Date.now()-ms;p.renderFrame();
+     if(p.bag.userData.pressure>.6)observed++;
+    }
+   }
+   return {count:p.data.rosetteCount,hidden:!p.bag.visible,squeezed:observed>0};
+  }finally{p.startRenderLoop();}
+ });
+}
+async function startOrdinaryOrder() {
+ page=await m.reLaunch('/pages/home/home');
+ check('零金币首页可以开始接单',await page.data('coins')===0&&!await page.data('resume'));
+ await tap('.enter');await usePage('pages/kitchen/kitchen');
+ await until(()=>page.data('ready'),'普通单厨房就绪');
+ await phase('weigh');
+ const order=await page.data('order');
+ check('零金币接到无需解锁的普通单',order.fruit==='plain'&&order.fillings.length===0&&
+  order.decorations.length===0&&order.rosettes===2&&order.quote===240);
+ for(const key of ['flour','milk','oil']){
+  const item=(await page.data('recipe')).find(item=>item.key===key);
+  assert.equal(await page.data('currentKey'),key);
+  const pour=await page.$('.op-main');
+  await pour.touchstart();
+  try{
+   await until(async()=>await page.data('scaleWeight')>=item.target-item.tol/2,'称量'+item.name);
+  }finally{await pour.touchend();}
+  await tap('.mini-btn.primary');
+ }
+ for(let i=0;i<4;i++)await tap();
+ await tap('.mini-btn.primary');await phase('separate');
+ for(let i=0;i<4;i++)await tap();
+ await phase('yolkMix');await stir();await phase('whip');await stir();await phase('foldReady');
+ await tap();await phase('fold');await stir();await phase('bake');
+ await tap();await phase('nozzlePlace');await tap();await phase('nozzleScrew');await tap();await phase('slice');
+ await tap();await until(async()=>await page.data('sliceCount')===1,'第一刀');
+ await tap();await phase('fill1Pipe');
+ // Use the checkpoint written by the kitchen's normal exit, then resume via the home entry.
+ await m.navigateBack();await usePage('pages/home/home');
+ check('完成备料、烤胚和切片后首页可续单',await page.data('resume')===true);
+ await tap('.enter');await usePage('pages/kitchen/kitchen');
+ await until(()=>m.evaluate(()=>{const p=getCurrentPages().pop();return !!(p.data.ready&&p.asmMasks&&p.data.phase==='fill1Pipe');}),'普通单组装断点');
+ const resumed=await page.data();
+ check('续做保留同一订单、称量记录和组装工序',JSON.stringify(resumed.order)===JSON.stringify(order)&&
+  resumed.recipe.length===4&&resumed.recipe.every(item=>item.confirmed)&&resumed.fillingOptions.length===0&&resumed.decoOptions.length===0);
+ return order;
+}
+(async()=>{
+ m=await automator.connect({wsEndpoint:'ws://127.0.0.1:9420'});
+ m.on('exception',error=>report.exceptions.push(error));report.device=await m.systemInfo();
+ snapshot=await m.evaluate(()=>({save:wx.getStorageSync('cake_studio_save_v1'),checkpoint:wx.getStorageSync('cake_studio_checkpoint'),globalSave:JSON.parse(JSON.stringify(getApp().globalData.save))}));
+ try{
+  await m.reLaunch('/pages/home/home');
+  await m.evaluate(()=>{
+   getApp().globalData.save={...getApp().globalData.save,coins:0,owned:[],envOn:{},starterRewardClaimed:true,starterRewardNotice:false};
+   wx.removeStorageSync('cake_studio_checkpoint');
+  });
+  const order=await startOrdinaryOrder();
+  await tap('.order-line');
+  // paperZoom requests the transition. Its computed transform reaches 'none' on the final rendered frame.
+  await until(async()=>{
+   const paper=await page.$('.order-paper.paper-zoom');
+   return paper&&await paper.style('opacity')==='1'&&await paper.style('transform')==='none';
+  },'订单便签完成放大');
+  const note=await measureSheet({sheet:'.order-paper',heading:'.sheet-heading',close:'.sheet-close',
+   scroll:'.paper-scroll',title:'.order-detail-title',rows:'.order-detail-row',total:'.paper-total'});
+  check('订单弹层打开时原生画布隐藏',note.canvas?.width===0&&note.canvas.height===0);
+  check('订单弹层从标题到按钮均在屏幕内',sheetFits(note,5),note);
+  const {title,rows,total,scroll}=note.elements;
+  check('订单标题、五行要求和报酬在便签内完整可读',[...title,...rows,...total].every(rect=>fits(rect,scroll[0])));
+  const labels=await page.$$('.order-detail-row');
+  const rowText=await Promise.all(labels.map(async label=>(await label.text()).replace(/\s/g,'')));
+  const expected=['奶油'+order.creamName+'，里外用同一种','夹心'+order.fillingText,'奶油花'+order.rosettes+'朵',
+   '顶饰'+order.decorationText,'写字「'+order.wish+'」'];
+  const orderText=await (await page.$('.order-detail-title')).text();
+  const totalText=await (await page.$('.paper-total')).text();
+  check('便签逐行显示本单要求和约定报酬',orderText===order.title&&rowText.length===expected.length&&rowText.every((text,i)=>text===expected[i])&&
+   totalText.replace(/\s/g,'')==='约定报酬'+order.quote+'金币',{orderText,rowText,totalText});
+  await screenshot({path:__dirname+'/v'+version+'-ordinary-order-visible.png'});await tap('.sheet-close');
+  check('关闭订单弹层恢复原工序和 3D',await m.evaluate(()=>{const p=getCurrentPages().pop();p.renderFrame();return !p.data.orderDetailsOpen&&p.data.phase==='fill1Pipe'&&p.webglRenderer.info.render.calls>10;}));
+  for(let layer=1;layer<=2;layer++){
+   await paint();await tap('.mini-btn.primary');await phase('fill'+layer+'Spread');
+   await paint();await tap('.mini-btn.primary');await phase(layer===1?'fill2Pipe':'coatPipe');await wait(650);
+   check('普通单第 '+layer+' 层自动跳过放材料，直接盖片',(await page.data()).fruitCount===0);
+  }
+  await paint();await tap('.mini-btn.primary');await phase('coatSpread');await paint();await tap('.mini-btn.primary');await phase('pipe');
+  await placeRequired('flower',2);const flowers=await finishFlowers();
+  check('按单挤出两朵奶油花',flowers.count===2,flowers);
+  await tap();await phase('deco');
+  check('普通单没有多余装饰选项',(await page.data()).decoOptions.length===0);
+  await tap();await phase('write');
+  const input=await page.$('.wish-input');await input.input(order.wish);await tap('.weigh-actions .mini-btn');await until(async()=>!(await page.data()).wishApplying,'普通单祝福');
+  await tap('.mini-btn.primary');await phase('result');
+  const result=await page.data();report.result={score:result.score,stars:result.stars,coins:result.coinsEarned};
+  check('普通奶油单可按要求完成，100 分结算 240 金币',result.score===100&&result.coinsEarned===240,report.result);
+  await tap('.score-link');
+  const scoreSheet=await measureSheet({sheet:'.detail-sheet',heading:'.sheet-heading',close:'.sheet-close',
+   reason:'.reward-reason',rows:'.score-detail',continueButton:'.detail-sheet .mini-btn.primary'});
+  check('评分弹层打开时画布隐藏且七项明细完整显示',scoreSheet.canvas?.width===0&&scoreSheet.canvas.height===0&&sheetFits(scoreSheet,7),scoreSheet);
+  await screenshot({path:__dirname+'/v'+version+'-ordinary-score-visible.png'});await tap('.sheet-close');
+  check('关闭评分明细恢复成品画面',await m.evaluate(()=>{const p=getCurrentPages().pop();p.renderFrame();return !p.data.scoreDetailsOpen&&p.webglRenderer.info.render.calls>10;}));
+  check('专项没有运行时异常',report.exceptions.length===0,report.exceptions);report.pass=true;
+ }finally{
+  if(snapshot){
+   // Leave the kitchen before restoring, so its onUnload cannot overwrite the original checkpoint.
+   await m.reLaunch('/pages/home/home');
+   const restore=()=>m.evaluate(s=>{
+    getApp().globalData.save=s.globalSave;
+    for(const [key,value] of [['cake_studio_save_v1',s.save],['cake_studio_checkpoint',s.checkpoint]]){
+     if(value==='')wx.removeStorageSync(key);else wx.setStorageSync(key,value);
+    }
+   },snapshot);
+   await restore();
+   // Refresh the visible balance and resume button. Preserve even legacy saves with a pending reward notice.
+   try{await m.reLaunch('/pages/home/home');}finally{await restore();}
+   const restored=await m.evaluate(()=>({save:wx.getStorageSync('cake_studio_save_v1'),
+    checkpoint:wx.getStorageSync('cake_studio_checkpoint'),globalSave:getApp().globalData.save}));
+   const matches={save:JSON.stringify(restored.save)===JSON.stringify(snapshot.save),
+    checkpoint:JSON.stringify(restored.checkpoint)===JSON.stringify(snapshot.checkpoint),
+    globalSave:JSON.stringify(restored.globalSave)===JSON.stringify(snapshot.globalSave)};
+   check('专项测试存档原样恢复',Object.values(matches).every(Boolean),matches);
+   report.saveRestored=true;
+  }
+ }
+})().catch(error=>{report.pass=false;report.error=error.stack;console.error(error);process.exitCode=1;}).finally(async()=>{fs.writeFileSync(__dirname+'/verification-v'+version+'-layout.json',JSON.stringify(report,null,2));if(m)await m.disconnect();});

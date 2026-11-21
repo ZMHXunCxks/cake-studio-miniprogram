@@ -1,0 +1,72 @@
+.test-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100vh;
+}
+
+.test-gl {
+  width: 100%;
+  height: 100vh;
+}
+
+.test-hud {
+  position: fixed;
+  top: 40rpx;
+  left: 40rpx;
+  right: 40rpx;
+  z-index: 10;
+  padding: 20rpx;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffe6c4;
+  font-size: 24rpx;
+  border-radius: 16rpx;
+}
+
+.test-panel {
+  position: fixed;
+  left: 40rpx;
+  right: 40rpx;
+  bottom: 160rpx;
+  z-index: 10;
+  padding: 24rpx;
+  background: rgba(20, 12, 8, 0.7);
+  color: #ffe6c4;
+  border-radius: 20rpx;
+}
+
+.with-blur {
+  backdrop-filter: blur(8rpx);
+}
+
+.test-toggles {
+  position: fixed;
+  left: 40rpx;
+  right: 40rpx;
+  bottom: 40rpx;
+  z-index: 10;
+  display: flex;
+  gap: 16rpx;
+}
+
+.toggle {
+  flex: 1;
+  text-align: center;
+  padding: 18rpx;
+  background: #f2b705;
+  color: #2b1d16;
+  font-size: 22rpx;
+  border-radius: 14rpx;
+}
+
+.tex-canvas {
+  position: fixed;
+  left: -1000px;
+  top: 0;
+  width: 256px;
+  height: 128px;
+  pointer-events: none;
+}

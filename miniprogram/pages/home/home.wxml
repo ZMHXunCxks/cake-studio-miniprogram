@@ -1,0 +1,30 @@
+<view class="home">
+  <image class="home-bg" src="/images/home-bg.jpg" mode="aspectFill"></image>
+  <view class="home-scrim"></view>
+  <view class="home-content">
+    <view class="home-top"><view class="level-badge">Lv.{{level}} · 我的蛋糕坊</view><view class="coin-badge"><text class="coin-icon">●</text> {{coins}} <text>金币</text></view></view>
+    <view class="brand">
+
+      <view class="brand-title">手作蛋糕坊</view>
+
+    </view>
+    <view class="shop-rating">
+      <view class="rating-heading"><view>店铺口碑 <text class="rating-stars">★</text> <text>{{shopRating}}</text><text class="rating-denominator">{{ratingCount ? ' / 5' : ''}}</text></view><text class="rating-note">{{ratingCount ? ratingCount + ' 次出品评价' : (completedOrders ? '下次出品开始累计' : '等待第一份评价')}}</text></view>
+      <view class="rating-stats">
+        <view><view class="stat-num">{{totalCakes}}</view><view class="stat-label">出品蛋糕</view></view>
+        <view><view class="stat-num">{{completedOrders}}</view><view class="stat-label">完成订单</view></view>
+        <view><view class="stat-num">{{averageScore}}<text wx:if="{{ratingCount}}">分</text></view><view class="stat-label">综合评分</view></view>
+      </view>
+    </view>
+
+    <view class="home-actions">
+      <view class="enter" bindtap="goKitchen"><view>{{resume ? '继续做蛋糕' : '开始接单'}} <text>→</text></view></view>
+      <view class="shop-enter" bindtap="goShop"><view>材料商城</view></view>
+    </view>
+    <view class="footer">进度自动保存 <text>·</text> 本地单机 <text>·</text> v{{version}}</view>
+  </view>
+  <view wx:if="{{starterRewardNotice}}" class="starter-reward">
+    <view><view class="notice-title">初始奖励 +1000 金币已到账</view></view>
+    <view class="reward-dismiss" bindtap="onDismissReward">知道了</view>
+  </view>
+</view>

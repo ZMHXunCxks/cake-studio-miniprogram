@@ -1,0 +1,25 @@
+# Build output and local browser/dependency caches
+/build/*
+!/build/*.cjs
+!/build/package.json
+!/build/package-lock.json
+/build/node_modules/
+/build/thumbnail-browser-profile/
+
+# Old backups, review snapshots, screenshots and local reports
+/backups/
+/cake-studio-review/
+/evidence-*/
+**/screenshots/
+**/*report*.png
+**/*report*.json
+
+# Local project settings and assistant state
+/project.private.config.json
+/.workbuddy/
+/.codebuddy/
+
+# Test-time user save snapshots and local helper binaries
+/tools/save-before*.json
+/tools/rtk/rtk.exe
+/tools/rtk/*.zip

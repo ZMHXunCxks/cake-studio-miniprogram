@@ -1,0 +1,629 @@
+// 厨房场景：全部用几何体参数生成，不依赖任何外部模型文件
+// 单位按米理解：案板高 0.9m，蛋糕直径 0.3m，相机站在台前 0.72m 处
+
+const { buildRoom } = require('./bakery-room.js')
+const { buildIngredients } = require('./ingredient-models.js')
+const { createBowlFill } = require('./bowl-fill.js')
+const COUNTER_TOP = 0.9
+
+function makeMaterials(THREE) {
+  return {
+    wood: new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.82, metalness: 0.02 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x5d3a20, roughness: 0.9 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0x6b4a35, roughness: 0.95 }),
+    floor: new THREE.MeshStandardMaterial({ color: 0x3a2a1f, roughness: 0.95 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0xcfc4b4, roughness: 0.32, metalness: 0.75 }),
+    sponge: new THREE.MeshStandardMaterial({ color: 0xe8c07a, roughness: 0.95 }),
+    cream: new THREE.MeshStandardMaterial({ color: 0xfff4e2, roughness: 0.62 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: 0xf3ede2, roughness: 0.25 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0xd8e6dd, roughness: 0.15, metalness: 0.1 }),
+    shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false })
+  }
+}
+
+// 裱花袋：布袋用 Lathe 旋出轮廓（尖端细、袋身鼓、尾部收口），
+// 尖端接金属花嘴，尾部打结。轮廓点决定"像不像裱花袋"，不是用锥体近似。
+function buildPipingBag(THREE, mats) {
+  const group = new THREE.Group()
+  const clothMat = new THREE.MeshStandardMaterial({ color: 0xf3e4cd, roughness: 0.9 })
+
+  const profile = [
+    new THREE.Vector2(0.004, 0),
+    new THREE.Vector2(0.01, 0.02),
+    new THREE.Vector2(0.022, 0.05),
+    new THREE.Vector2(0.034, 0.085),
+    new THREE.Vector2(0.036, 0.11),
+    new THREE.Vector2(0.026, 0.135),
+    new THREE.Vector2(0.011, 0.15),   // 扎紧的细腰
+    new THREE.Vector2(0.016, 0.158),
+    new THREE.Vector2(0.03, 0.172),   // 扎口以上向外散开
+    new THREE.Vector2(0.038, 0.182)
+  ]
+  const clothGeo = new THREE.LatheGeometry(profile, 32)
+  // 袋口（细腰以上）按角度做径向起伏，形成散开时的褶皱，而不是光滑喇叭
+  const pos = clothGeo.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i)
+    if (y > 0.152) {
+      const x = pos.getX(i)
+      const z = pos.getZ(i)
+      const angle = Math.atan2(z, x)
+      const spread = (y - 0.152) / 0.03
+      const ripple = 1 + Math.sin(angle * 9) * 0.22 * spread
+      pos.setX(i, x * ripple)
+      pos.setZ(i, z * ripple)
+      pos.setY(i, y + Math.cos(angle * 9) * 0.004 * spread)
+    }
+  }
+  clothGeo.computeVertexNormals()
+
+  const cloth = new THREE.Mesh(clothGeo, clothMat)
+  cloth.name = 'bag-cloth'
+  // Lathe 默认沿 +Y 轴，转成沿 +X：花嘴朝蛋糕，袋尾朝玩家
+  cloth.rotation.z = -Math.PI / 2
+  group.add(cloth)
+
+  // 扎口：细腰处的一圈扎带
+  const tie = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0035, 8, 20), mats.woodDark)
+  tie.rotation.y = Math.PI / 2
+  tie.position.x = 0.15
+  group.add(tie)
+
+  // 星形齿嘴（能挤出花边的那种）：Lathe 做出锥形金属外壳，
+  // 越靠近尖端齿越深，8 齿。Lathe 本身无盖，尖端天然是开口。
+  const nozzleProfile = [
+    new THREE.Vector2(0.0075, 0),
+    new THREE.Vector2(0.007, 0.004),
+    new THREE.Vector2(0.0058, 0.012),
+    new THREE.Vector2(0.0042, 0.02)
+  ]
+  const nozzleGeo = new THREE.LatheGeometry(nozzleProfile, 64)
+  const np = nozzleGeo.attributes.position
+  for (let i = 0; i < np.count; i++) {
+    const y = np.getY(i)
+    const x = np.getX(i)
+    const z = np.getZ(i)
+    const angle = Math.atan2(z, x)
+    const tipFactor = Math.min(y / 0.02, 1)
+    const star = 1 + Math.cos(angle * 8) * 0.38 * tipFactor
+    np.setX(i, x * star)
+    np.setZ(i, z * star)
+  }
+  nozzleGeo.computeVertexNormals()
+  const nozzle = new THREE.Mesh(nozzleGeo, mats.metal)
+  nozzle.rotation.z = Math.PI / 2
+  // 花嘴不预先装在袋上：初始放案板，由"装花嘴"步骤移动到袋口
+
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 8), clothMat)
+  knot.scale.set(1.2, 0.8, 0.8)
+  knot.position.x = 0.147
+  group.add(knot)
+
+  return { group, nozzle }
+}
+
+// 抹刀：圆头刀片（Shape 拉伸，不是方体）+ 金属刀颈 + 木柄 + 两颗铆钉
+function buildSpatula(THREE, mats) {
+  const group = new THREE.Group()
+
+  const halfWidth = 0.017
+  const straight = 0.12
+  const shape = new THREE.Shape()
+  shape.moveTo(-halfWidth, 0)
+  shape.lineTo(-halfWidth, straight)
+  shape.quadraticCurveTo(-halfWidth, straight + 0.018, 0, straight + 0.024)
+  shape.quadraticCurveTo(halfWidth, straight + 0.018, halfWidth, straight)
+  shape.lineTo(halfWidth, 0)
+  shape.lineTo(-halfWidth, 0)
+
+  const blade = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(shape, { depth: 0.003, bevelEnabled: false, curveSegments: 12 }),
+    mats.metal
+  )
+  // 画在 XY 平面的轮廓转成平躺，刀尖朝案板里侧
+  blade.rotation.x = -Math.PI / 2
+  group.add(blade)
+
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.004, 0.02), mats.metal)
+  neck.position.set(0, 0.004, 0.01)
+  group.add(neck)
+
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.016, 0.085), mats.woodDark)
+  grip.position.set(0, 0.01, 0.055)
+  group.add(grip)
+
+  ;[0.035, 0.07].forEach((z) => {
+    const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.002, 8), mats.metal)
+    rivet.position.set(0, 0.019, z)
+    group.add(rivet)
+  })
+
+  return group
+}
+
+// 锯齿刀：长刀片 + 一侧真实锯齿轮廓（不是贴图），与抹刀并排摆放
+function buildSerratedKnife(THREE, mats) {
+  const group = new THREE.Group()
+
+  const halfWidth = 0.013
+  const length = 0.335
+  const tooth = 0.011
+  const depth = 0.005
+
+  const shape = new THREE.Shape()
+  shape.moveTo(-halfWidth, 0)
+  shape.lineTo(-halfWidth, length - 0.02)
+  shape.quadraticCurveTo(-halfWidth, length, 0, length)
+  shape.lineTo(halfWidth, length - 0.02)
+  // 沿长边回程时逐齿刻画，俯视能直接看到锯齿形状
+  for (let y = length - 0.02; y > 0.012; y -= tooth) {
+    shape.lineTo(halfWidth - depth, y - tooth / 2)
+    shape.lineTo(halfWidth, y - tooth)
+  }
+  shape.lineTo(halfWidth, 0)
+  shape.lineTo(-halfWidth, 0)
+
+  const blade = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(shape, { depth: 0.0025, bevelEnabled: false, curveSegments: 10 }),
+    mats.metal
+  )
+  blade.rotation.x = -Math.PI / 2
+  group.add(blade)
+
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.018, 0.09), mats.woodDark)
+  grip.position.set(0, 0.01, 0.052)
+  group.add(grip)
+
+  ;[0.028, 0.068].forEach((z) => {
+    const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.002, 8), mats.metal)
+    rivet.position.set(0, 0.02, z)
+    group.add(rivet)
+  })
+
+  return group
+}
+
+// 烤箱：外壳 + 玻璃门 + 门把手 + 双旋钮 + 指示灯。
+// glowMat 是炉内灯光（烘烤时转橙），lampMat 是指示灯，供流程状态驱动。
+function buildOven(THREE, mats) {
+  const group = new THREE.Group()
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0xe6e0d6, roughness: 0.4, metalness: 0.35 })
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2320, roughness: 0.5 })
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.32), shellMat)
+  body.position.y = 0.14
+  group.add(body)
+
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.012), darkMat)
+  doorFrame.position.set(0, 0.125, 0.163)
+  group.add(doorFrame)
+
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x241a14 })
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.145), glowMat)
+  glass.position.set(0, 0.125, 0.171)
+  group.add(glass)
+
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.016, 0.02), mats.metal)
+  handle.position.set(0, 0.245, 0.178)
+  group.add(handle)
+
+  ;[-0.12, 0.12].forEach((x) => {
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.014, 16), darkMat)
+    knob.rotation.x = Math.PI / 2
+    knob.position.set(x, 0.262, 0.165)
+    group.add(knob)
+  })
+
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0x777770 })
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), lampMat)
+  lamp.position.set(0.175, 0.262, 0.166)
+  group.add(lamp)
+
+  return { group, glowMat, lampMat }
+}
+
+// 电子秤：秤体 + 托盘 + 显示窗。克数用 HUD 文字展示，不在 3D 里贴字（省一次文字纹理开销）
+function buildScale(THREE, mats) {
+  const group = new THREE.Group()
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c8, roughness: 0.45, metalness: 0.2 })
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.024, 0.22), bodyMat)
+  body.position.y = 0.012
+  group.add(body)
+
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.008, 32), mats.metal)
+  plate.position.set(0, 0.028, -0.01)
+  group.add(plate)
+
+  const display = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.1, 0.03),
+    new THREE.MeshBasicMaterial({ color: 0x2f4a3a })
+  )
+  display.position.set(0, 0.014, 0.111)
+  group.add(display)
+
+  return group
+}
+
+// 蛋黄糊碗（放秤上）：面粉 + 牛奶 + 油 + 4 颗蛋黄 → 蛋黄糊 → 翻拌后的最终面糊
+function buildYolkBowl(THREE, mats) {
+  const group = new THREE.Group()
+  const bowlMat = new THREE.MeshStandardMaterial({
+    color: 0xf3ede2, roughness: 0.25, side: THREE.DoubleSide
+  })
+  const profile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.045, 0.004),
+    new THREE.Vector2(0.075, 0.022),
+    new THREE.Vector2(0.098, 0.05),
+    new THREE.Vector2(0.108, 0.075)
+  ]
+  group.add(new THREE.Mesh(new THREE.LatheGeometry(profile, 36), bowlMat))
+
+  const contents = {}
+  const addContent = (key, mesh) => {
+    mesh.visible = false
+    contents[key] = mesh
+    group.add(mesh)
+  }
+
+  const flour = new THREE.Mesh(
+    new THREE.SphereGeometry(0.04, 18, 12),
+    new THREE.MeshStandardMaterial({ color: 0xfbf6ec, roughness: 1 })
+  )
+  flour.scale.set(1, 0.42, 1)
+  flour.position.set(-0.009, 0.028, 0)
+  addContent('flour', flour)
+
+  addContent('milk', createBowlFill(THREE, profile, .028, 0xfdf8ee, .25))
+  addContent('oil', createBowlFill(THREE, profile, .036, 0xe8b73c, .23))
+
+  const yolks = new THREE.Group()
+  ;[[-0.035, 0.02], [0.03, 0.03], [-0.005, -0.03], [0.04, -0.025]].forEach(([x, z]) => {
+    const yolk = new THREE.Mesh(
+      new THREE.SphereGeometry(0.019, 14, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf5a623, roughness: 0.35 })
+    )
+    yolk.scale.set(1, 0.55, 1)
+    yolk.position.set(x, 0.034, z)
+    yolks.add(yolk)
+  })
+  addContent('yolks', yolks)
+
+  addContent('yolkBatter', createBowlFill(THREE, profile, .048, 0xf0c777))
+  addContent('finalBatter', createBowlFill(THREE, profile, .063, 0xf6e2b4))
+
+  return { group, contents }
+}
+
+// 蛋白碗（不锈钢）：蛋白液 → 泡沫（体积膨胀）→ 硬性发泡的尖角
+function buildWhiteBowl(THREE, mats) {
+  const group = new THREE.Group()
+  const bowlMat = new THREE.MeshStandardMaterial({
+    color: 0xc9c2b6, roughness: 0.28, metalness: 0.7, side: THREE.DoubleSide
+  })
+  const profile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.05, 0.005),
+    new THREE.Vector2(0.085, 0.026),
+    new THREE.Vector2(0.108, 0.058),
+    new THREE.Vector2(0.118, 0.085)
+  ]
+  group.add(new THREE.Mesh(new THREE.LatheGeometry(profile, 36), bowlMat))
+
+  const contents = {}
+  const addContent = (key, mesh) => {
+    mesh.visible = false
+    contents[key] = mesh
+    group.add(mesh)
+  }
+
+  const whites = createBowlFill(THREE, profile, .027, 0xeee6cd, .24)
+  addContent('whites', whites)
+  const foam = createBowlFill(THREE, profile, .029, 0xfffaf0, .38, true)
+  addContent('foam', foam)
+  // Each pull starts in a broad fold, tapers off-centre and leaves a fine hooked tip.
+  const peaks = new THREE.Group()
+  const peakGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(.020, -.003), new THREE.Vector2(.015, .002),
+    new THREE.Vector2(.010, .006), new THREE.Vector2(.006, .012),
+    new THREE.Vector2(.003, .017), new THREE.Vector2(.0013, .021), new THREE.Vector2(.00015, .024)
+  ], 24)
+  const vertices = peakGeo.attributes.position
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i)
+    const t = Math.max(0, y / .024)
+    const crease = 1 + .16 * Math.sin(3 * Math.atan2(z, x) - t * 3)
+    vertices.setXYZ(i, x * crease + .009 * t * t, y, z * crease * .83 + .002 * t)
+  }
+  peakGeo.computeVertexNormals()
+  for (let i = 0; i < 17; i++) {
+    const a = i * 2.39996
+    const r = .087 * Math.sqrt(i / 17)
+    const peak = new THREE.Mesh(peakGeo, foam.material)
+    const width = .74 + .25 * Math.cos(a * 2)
+    peak.position.set(Math.cos(a) * r, .001, Math.sin(a) * r)
+    peak.rotation.y = -a + .7
+    peak.scale.set(width, .72 + .34 * Math.cos(a + .45), width)
+    peaks.add(peak)
+  }
+  peaks.position.y = .065
+  addContent('peaks', peaks)
+
+  return { group, contents }
+}
+
+// 打蛋器：细柄 + 三圈交叉金属丝
+function buildWhisk(THREE, mats) {
+  const group = new THREE.Group()
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(.007, .009, .075, 12), mats.woodDark)
+  handle.position.y = .104
+  group.add(handle)
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(.006, .008, .012, 12), mats.metal)
+  collar.position.y = .064
+  group.add(collar)
+  const loopGeometry = new THREE.TorusGeometry(.018, .0012, 5, 24)
+  for (let i = 0; i < 5; i++) {
+    const loop = new THREE.Mesh(loopGeometry, mats.metal)
+    loop.position.y = .029
+    loop.rotation.y = i * Math.PI / 5
+    loop.scale.set(1, 1.55, 1)
+    group.add(loop)
+  }
+  return group
+}
+
+function buildKitchen(THREE) {
+  const scene = new THREE.Scene()
+  scene.background = new THREE.Color(0x2b1d16)
+  scene.fog = new THREE.Fog(0x2b1d16, 4, 11)
+
+  const mats = makeMaterials(THREE)
+  const M = (geo, mat, x, y, z) => {
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.position.set(x, y, z)
+    scene.add(mesh)
+    return mesh
+  }
+
+  // 灯光：主光暖色模拟烤箱上方的吊灯，补光冷色避免画面发闷
+  scene.add(new THREE.HemisphereLight(0xfffaf2, 0xd5c0a6, 1.45))
+  scene.add(new THREE.AmbientLight(0xfffcf4, .45))
+
+  const key = new THREE.DirectionalLight(0xffe0b8, 1.7)
+  key.position.set(-2.2, 1.93, 0.4)
+  key.target.position.set(0, 0.72, -0.13)
+  scene.add(key.target)
+  scene.add(key)
+
+  const fill = new THREE.DirectionalLight(0xbfd4ff, 0.4)
+  fill.position.set(1.8, 1.6, -0.6)
+  scene.add(fill)
+
+  const rim = new THREE.PointLight(0xffb066, 0.6, 4)
+  rim.position.set(0.6, 1.9, -0.7)
+  scene.add(rim)
+
+  // 地面与后墙
+  const walls = buildRoom(THREE, scene, COUNTER_TOP, mats.wood)
+
+  // 案板与桌腿
+  M(new THREE.BoxGeometry(2.4, 0.08, 1.2), mats.wood, 0, COUNTER_TOP - 0.04, 0)
+  M(new THREE.BoxGeometry(2.4, 0.5, 1.16), mats.woodDark, 0, COUNTER_TOP - 0.36, 0)
+
+  // 原料低置物架保留（承载四种原料）；原上层木架与三个瓷罐移除，
+  // 避免与后墙贴图里的两侧短架、瓷罐重复。
+  M(new THREE.BoxGeometry(1.3, 0.04, 0.3), mats.woodDark, 0, 1.35, -1.3)
+
+  // 工具平放在案板上，整体抬高到案板面之上，避免半截插进木头里
+  const bag = buildPipingBag(THREE, mats)
+  bag.group.position.set(0.52, COUNTER_TOP + 0.037, 0.16)
+  bag.group.rotation.y = -0.5
+  scene.add(bag.group)
+
+  // 星形花嘴放在案板右前方，等待安装
+  const nozzle = bag.nozzle
+  nozzle.position.set(0.8, COUNTER_TOP + 0.01, 0.32)
+  scene.add(nozzle)
+
+  const spatula = buildSpatula(THREE, mats)
+  spatula.position.set(-0.58, COUNTER_TOP + 0.004, 0.16)
+  spatula.rotation.y = 0.45
+  scene.add(spatula)
+
+  // 锯齿刀与抹刀并排，间距 0.22m，角度一致，保证两把刀都完整可见
+  const serrated = buildSerratedKnife(THREE, mats)
+  serrated.position.set(-0.36, COUNTER_TOP + 0.004, 0.16)
+  serrated.rotation.y = 0.45
+  scene.add(serrated)
+
+  // 烤箱放在案板右后方，与裱花袋前后错开，互不遮挡
+  const oven = buildOven(THREE, mats)
+  oven.group.position.set(0.62, COUNTER_TOP, -0.33)
+  oven.group.rotation.y = -0.25
+  scene.add(oven.group)
+
+  // 称重区：电子秤 + 搅拌碗，放案板左后方，与前方两把刀不冲突
+  const scale = buildScale(THREE, mats)
+  scale.position.set(-0.62, COUNTER_TOP, -0.32)
+  scene.add(scale)
+
+  const bowlA = buildYolkBowl(THREE, mats)
+  bowlA.group.position.set(-0.62, COUNTER_TOP + 0.032, -0.33)
+  scene.add(bowlA.group)
+
+  // 蛋白碗放秤右侧：分蛋时蛋清进这只碗
+  const bowlB = buildWhiteBowl(THREE, mats)
+  bowlB.group.position.set(-0.3, COUNTER_TOP, -0.26)
+  scene.add(bowlB.group)
+
+  // 原料摆在低置物架上：面粉 / 牛奶 / 玉米油 / 鸡蛋，底部贴架板
+  const ingredients = buildIngredients(THREE, mats)
+  ingredients.group.position.set(0, 0, 0)
+  scene.add(ingredients.group)
+  const SHELF_TOP = 1.37
+  const SHELF_Z = -1.3
+  ingredients.items.flour.position.set(-0.45, SHELF_TOP, SHELF_Z)
+  ingredients.items.milk.position.set(-0.15, SHELF_TOP, SHELF_Z)
+  ingredients.items.oil.position.set(0.15, SHELF_TOP, SHELF_Z)
+  ingredients.items.eggs.position.set(0.45, SHELF_TOP, SHELF_Z)
+  // 架子上距离较远，适当放大提高可读性
+  Object.keys(ingredients.items).forEach((k) => ingredients.items[k].scale.setScalar(1.25))
+
+  const whisk = buildWhisk(THREE, mats)
+  whisk.position.set(-0.92, COUNTER_TOP + .023, 0.02)
+  whisk.rotation.z = -Math.PI / 2
+  scene.add(whisk)
+
+  // 转盘 + 托盘 + 蛋糕胚（两层）
+  const turntable = new THREE.Group()
+  scene.add(turntable)
+  const addToTable = (geo, mat, y) => {
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.position.y = y
+    turntable.add(mesh)
+    return mesh
+  }
+
+  addToTable(new THREE.CylinderGeometry(0.2, 0.16, 0.025, 40), mats.metal, COUNTER_TOP + 0.012)
+  addToTable(new THREE.CylinderGeometry(0.185, 0.185, 0.012, 40), mats.ceramic, COUNTER_TOP + 0.032)
+
+  const cake = new THREE.Group()
+  cake.position.y = COUNTER_TOP + 0.038
+  turntable.add(cake)
+
+  // 简洁完整的蛋糕胚：不叠加任何夹层。
+  // 生胚颜色偏白，烤熟后转为金黄，用颜色变化表达"烤胚"这一步的结果。
+  const spongeMat = new THREE.MeshStandardMaterial({ color: 0xf2e2bd, roughness: 0.95 })
+  // A repeatable crumb pattern follows the sponge when a slice leaves the stack.
+  const crumbSize = 128
+  const crumbPixels = new Uint8Array(crumbSize*crumbSize*4)
+  let seed = 17
+  for (let i=0; i<crumbSize*crumbSize; i++) {
+    seed = (Math.imul(seed,1664525)+1013904223)>>>0
+    const grain = seed/4294967296
+    const c = grain<.075 ? 145+grain*270 : 216+grain*39
+    crumbPixels.set([c,c*.985,c*.95,255],4*i)
+  }
+  const crumb = new THREE.DataTexture(crumbPixels,crumbSize,crumbSize,THREE.RGBAFormat)
+  crumb.wrapS = crumb.wrapT = THREE.RepeatWrapping
+  crumb.repeat.set(3,1)
+  crumb.magFilter = THREE.LinearFilter
+  crumb.minFilter = THREE.LinearMipmapLinearFilter
+  crumb.generateMipmaps = true
+  crumb.needsUpdate = true
+  spongeMat.map = crumb
+  const sponge = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.14, 48), spongeMat)
+  sponge.position.y = 0.07
+  sponge.visible = false // 整胚仅作占位，正式使用三片结构
+  cake.add(sponge)
+
+  // 三片蛋糕胚：初始无缝叠放，切片后分离，夹心逐层组装
+  const SLICE_H = 0.14 / 3
+  const slices = []
+  for (let i = 0; i < 3; i++) {
+    const slice = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, SLICE_H, 48), spongeMat)
+    slice.position.y = SLICE_H * (i + 0.5)
+    cake.add(slice)
+    slices.push(slice)
+  }
+
+  // 每层夹心：条纹奶油（裱花袋挤出）+ 光滑奶油（抹刀抹平后）+ 水果组
+  // 都挂在对应切片下，切片移动时一起移动
+  const makeFilling = (slice) => {
+    const ridge = new THREE.Mesh(
+      new THREE.CircleGeometry(0.152, 48),
+      new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.7, transparent: true, alphaTest: 0.35 })
+    )
+    ridge.rotation.x = -Math.PI / 2
+    ridge.position.y = SLICE_H / 2 + 0.002
+    ridge.visible = false
+    slice.add(ridge)
+
+    const smooth = new THREE.Mesh(
+      new THREE.CircleGeometry(0.152, 48),
+      new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.5, transparent: true, alphaTest: 0.35 })
+    )
+    smooth.rotation.x = -Math.PI / 2
+    smooth.position.y = SLICE_H / 2 + 0.004
+    smooth.visible = false
+    slice.add(smooth)
+
+    const fruits = new THREE.Group()
+    fruits.position.y = SLICE_H / 2 + 0.006
+    slice.add(fruits)
+
+    const seam = new THREE.Mesh(new THREE.CylinderGeometry(.147,.149,.013,48),smooth.material)
+    seam.position.y = SLICE_H/2+.007
+    seam.visible = false
+    slice.add(seam)
+    return { ridge, smooth, fruits, seam }
+  }
+  const fillings = [makeFilling(slices[0]), makeFilling(slices[1])]
+
+  // 外层奶油：侧面与顶面各一对（条纹 / 光滑）
+  const makeOuter = (isSide) => {
+    const geo = isSide
+      ? new THREE.CylinderGeometry(0.157, 0.157, 0.142, 64, 1, true)
+      : new THREE.CircleGeometry(0.157, 48)
+    const ridge = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      color: 0xfff6e8, roughness: 0.7, transparent: true, alphaTest: 0.35
+    }))
+    const smooth = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({
+      color: 0xfff6e8, roughness: 0.5, transparent: true, alphaTest: 0.35
+    }))
+    if (!isSide) {
+      ridge.rotation.x = -Math.PI / 2
+      smooth.rotation.x = -Math.PI / 2
+      ridge.position.y = 0.142
+      smooth.position.y = 0.143
+    } else {
+      ridge.position.y = 0.071
+      smooth.position.y = 0.071
+    }
+    ridge.visible = false
+    smooth.visible = false
+    cake.add(ridge)
+    cake.add(smooth)
+    return { ridge, smooth }
+  }
+  const outer = { side: makeOuter(true), top: makeOuter(false) }
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(.1515,.0055,10,64),outer.top.smooth.material)
+  lip.rotation.x = -Math.PI/2
+  lip.position.y = .138
+  lip.visible = false
+  cake.add(lip)
+  outer.lip = lip
+
+  // 蛋糕模具：混合完成后生胚带模出现，出炉即脱模
+  const pan = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.156, 0.156, 0.145, 48, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: 0xb9b2a6, roughness: 0.35, metalness: 0.8, side: THREE.DoubleSide
+    })
+  )
+  pan.position.y = 0.0725
+  cake.add(pan)
+
+  // 流程起点是称料，不是现成的胚：混合完成前转盘上不放蛋糕
+  cake.visible = false
+
+  // 假阴影：不开实时阴影（手机上很吃性能），用半透明圆片代替
+  const shadow = M(new THREE.CircleGeometry(0.26, 32), mats.shadow, 0, COUNTER_TOP + 0.001, 0)
+  shadow.rotation.x = -Math.PI / 2
+  shadow.position.y += .002
+
+  // 相机：第一人称，站在案板前，初始视线落在蛋糕中心
+  const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 30)
+  camera.position.set(.05, 1.46, 1.05)
+  const target = new THREE.Vector3(-.06, 1.16, -.38)
+
+  return {
+    scene, camera, target, cake, turntable, mats, COUNTER_TOP,
+    oven, spongeMat, pan, scale, bowlA, bowlB, ingredients, whisk,
+    bag: bag.group, nozzle, spatula, serrated, sponge, slices, fillings, outer, SLICE_H,
+    walls
+  }
+}
+
+module.exports = { buildKitchen, COUNTER_TOP }

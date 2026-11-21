@@ -1,0 +1,378 @@
+<view class="stage phase-{{phase}} {{orderDetailsOpen ? 'reading-order' : ''}} {{transitionTitle ? 'changing-phase' : ''}} transition-{{transitionStage}}">
+  <view class="canvas-viewport"><image wx:if="{{orderDetailsOpen}}" class="scene-still" src="{{orderBackdrop || '/images/home-bg.jpg'}}" mode="aspectFill"></image><canvas
+    type="webgl"
+    id="glcanvas"
+    class="gl"
+    hidden="{{orderDetailsOpen || scoreDetailsOpen || error || renderPaused}}"
+    style="width:{{canvasWidth}};height:{{canvasHeight}}"
+    bindtouchstart="onTouchStart"
+    catchtouchmove="onTouchMove"
+    bindtouchend="onTouchEnd"
+    bindtouchcancel="onTouchEnd"
+  ></canvas></view>
+
+  <canvas type="2d" id="tex-flour" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-milk" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-oil" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-eggs" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-particle" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-disc-ridge" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-disc-smooth" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-side-ridge" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-side-smooth" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-stripe-top" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-stripe-side" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-wish" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-fruit" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cat-photo-1" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cat-photo-2" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cat-photo-3" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-bakery-art" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-art-close" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-art-lounge" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-plaque" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-wall" class="tex-canvas"></canvas>
+
+  <!-- 模拟器与手机共用同一批普通 view：模拟器用 CSS 改成上下分区，画布不再压住 HUD -->
+  <view class="hud hud-top">
+    <text class="brand">手作蛋糕坊</text>
+    <view class="hud-item hud-btn" bindtap="onResetView">回到操作位</view>
+    <view class="hud-item hud-decor {{decorPanelOpen ? 'hud-selected' : ''}}" bindtap="onOpenDecor">背景装饰</view>
+    <view class="hud-item hud-btn-ghost" bindtap="onRestart">重做本单</view>
+  </view>
+
+  <view class="hud steps" wx:if="{{!error}}">
+    <block wx:for="{{stages}}" wx:key="key">
+      <view class="step step-{{item.state}}"><text>{{item.name}}</text></view>
+      <view class="step-arrow" wx:if="{{index < stages.length - 1}}">›</view>
+    </block>
+  </view>
+
+  <view class="hud order-line" wx:if="{{!error && order && phase !== 'result'}}" bindtap="onOpenOrder">
+    <view class="paper-pin"></view>
+    <view class="ticket-top"><text class="ticket-label">{{order.title}}</text><text class="ticket-more">看整张单子 ›</text></view>
+    <view class="ticket-summary">{{order.creamName}}奶油 · {{order.fillingText}}</view>
+    <view class="ticket-bottom"><text>写「{{order.wish}}」</text><text>{{order.quote}} 金币</text></view>
+  </view>
+
+  <view class="hud hud-tip" wx:if="{{!error}}">
+    <text wx:if="{{!decorPanelOpen && (phase==='weigh'||phase==='separate'||phase==='yolkMix'||phase==='whip'||phase==='foldReady'||phase==='fold')}}" class="prep-tag">备料 {{subStep}}/5 · </text>
+    <text>{{decorPanelOpen ? '拖动场景查看背景布置' : tip}}</text>
+  </view>
+
+  <view class="hud op-panel" wx:if="{{decorPanelOpen && !error && ready}}">
+    <view class="panel-heading">
+      <text class="panel-title">背景装饰</text>
+      <view class="mini-btn primary panel-close" bindtap="onResetView">完成</view>
+    </view>
+    <scroll-view scroll-x show-scrollbar="{{false}}" class="decor-shelf"><view class="decor-track">
+    <view wx:for="{{environmentOptions}}" wx:key="key" class="decor-option">
+      <image class="decor-thumb" src="{{item.image}}" mode="aspectFit"></image>
+      <text class="decor-name">{{item.name}}</text>
+      <view class="decor-actions"><view wx:if="{{item.on}}" class="mini-btn decor-preview" data-key="{{item.key}}" bindtap="onPreviewDecor">查看</view>
+      <view class="mini-btn decor-action {{item.on ? 'op-active' : ''}}" data-key="{{item.key}}" bindtap="onToggleDecor">{{item.on ? '撤下' : '布置'}}</view></view>
+    </view>
+    </view></scroll-view>
+    <view wx:if="{{!environmentOptions.length}}" class="op-note">商城购买的店铺布置会出现在这里。</view>
+    <view class="mini-btn shop-link" bindtap="onGoShop">去商城</view>
+  </view>
+
+  <view class="hud op-panel {{pendingMaterial ? 'choosing-purchase' : ''}}" wx:if="{{!decorPanelOpen && !error && ready}}">
+    <view wx:if="{{transitionTitle}}" class="phase-bridge" catchtap="onSheetTap">
+      <text class="bridge-from">{{transitionFrom}}</text><text class="bridge-title">{{transitionTitle}}</text>
+      <view class="bridge-track"><view></view></view>
+    </view>
+    <view wx:if="{{pendingMaterial}}" class="purchase-prompt" aria-role="dialog">
+      <view class="purchase-title">买{{pendingMaterial.name}}？</view>
+      <view class="purchase-price">{{pendingMaterial.price}} 金币 · 现有 {{pendingMaterial.balance}} 金币 · {{pendingMaterial.consumable ? "本次购买 2 份，每张蛋糕用 1 份" : "购买后永久拥有"}}</view>
+      <view class="purchase-actions"><view class="mini-btn" bindtap="onCancelPurchase">先不买</view><view class="mini-btn primary" bindtap="onConfirmPurchase">确认购买</view></view>
+    </view>
+    <view class="work-controls">
+
+    <block wx:if="{{phase === 'weigh'}}">
+      <view class="op-row">
+        <view
+          wx:for="{{recipe}}"
+          wx:key="key"
+          class="op-btn small {{currentKey === item.key ? 'op-active' : ''}} {{item.confirmed ? 'op-done' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onSelectIngredient"
+        >
+          <text>{{item.name}}</text>
+          <text class="op-sub">{{item.confirmed ? '已确认' : '目标 ' + item.target + item.unit}}</text>
+        </view>
+      </view>
+
+      <view class="scale-read">
+        {{scaleWeight}}<text class="unit">{{currentUnit}}</text>
+        <text class="target">/ 目标 {{currentTarget}}{{currentUnit}}</text>
+      </view>
+      <view class="fb fb-{{feedbackCls}}">{{feedbackText}}</view>
+
+      <view
+        wx:if="{{currentUnit === 'g' && !currentConfirmed}}"
+        class="op-btn op-main"
+        bindtouchstart="onPourStart"
+        bindtouchend="onPourEnd"
+        bindtouchcancel="onPourEnd"
+      >{{pouring ? '倒入中… 松手停止' : '按住倒入'}}</view>
+
+      <view
+        wx:if="{{currentUnit === '枚' && !currentConfirmed}}"
+        class="op-btn op-main"
+        bindtap="onAddEgg"
+      >加一枚鸡蛋</view>
+
+      <view class="weigh-actions">
+        <view class="mini-btn" bindtap="onDiscard">倒掉重称</view>
+        <view class="mini-btn primary" bindtap="onConfirmIngredient">{{currentConfirmed ? '已确认' : '确认这份'}}</view>
+      </view>
+    </block>
+
+    <block wx:if="{{phase === 'separate'}}">
+      <view class="op-btn op-main" bindtap="onSeparateTap">磕一枚鸡蛋（剩 {{eggsLeft}} 枚）</view>
+      <view class="op-note">蛋清 → 蛋白碗 · 蛋黄 → 蛋黄糊碗</view>
+    </block>
+
+    <block wx:if="{{phase === 'yolkMix' || phase === 'whip' || phase === 'fold'}}">
+      <view class="stir-text">
+        {{phase === 'whip' ? '打发蛋白' : (phase === 'fold' ? '翻拌面糊' : '搅拌蛋黄糊')}} {{stirProgress}}%
+      </view>
+      <view class="track"><view class="fill" style="width: {{stirProgress}}%;"></view></view>
+      <view class="op-note whip" wx:if="{{phase === 'whip'}}">{{whipStage}}</view>
+      <view class="op-note defoam" wx:if="{{phase === 'fold' && defoam > 0}}">消泡 {{defoam}}% · 太猛了，轻一点！</view>
+      <view class="op-note">在屏幕上画圈，画满两圈完成</view>
+    </block>
+
+    <block wx:if="{{phase === 'foldReady'}}">
+      <view class="op-btn op-main" bindtap="onFoldTap">把蛋白霜拌入蛋黄糊</view>
+      <view class="op-note">蛋白霜已打到硬性发泡</view>
+    </block>
+
+    <block wx:if="{{phase === 'bake'}}">
+      <view class="op-btn op-main" bindtap="onBake">开始烤胚</view>
+      <view class="op-note">面糊已入模</view>
+    </block>
+
+    <block wx:if="{{phase === 'baking'}}">
+      <view class="stir-text">烘烤中 {{bakeProgress}}%</view>
+      <view class="track"><view class="fill" style="width: {{bakeProgress}}%;"></view></view>
+    </block>
+
+    <block wx:if="{{phase === 'nozzlePlace'}}">
+      <view class="op-btn op-main" bindtap="onNozzlePlace">放入花嘴</view>
+      <view class="op-note">星形花嘴在案板右前方，先套进裱花袋口</view>
+    </block>
+
+    <block wx:if="{{phase === 'nozzleScrew'}}">
+      <view class="op-btn op-main" bindtap="onNozzleScrew">旋紧</view>
+      <view class="op-note">花嘴已套入袋口，旋紧才能用</view>
+    </block>
+
+    <block wx:if="{{phase === 'slice'}}">
+      <view class="op-btn op-main" bindtap="onSliceTap">{{cutting ? '横切分片中…' : '切第 ' + (sliceCount + 1) + ' 刀'}}</view>
+      <view class="op-note">横切两刀分成三片。拖动画面可以换个角度看。</view>
+    </block>
+
+    <block wx:if="{{phase === 'fill1Pipe' || phase === 'fill2Pipe' || phase === 'coatPipe'}}">
+      <view class="panel-title">{{phase === 'coatPipe' ? '外层奶油' : (phase === 'fill1Pipe' ? '第一层夹心' : '第二层夹心')}}</view>
+      <view class="stir-text">挤奶油覆盖 {{spreadProgress}}%（80% 可抹平）</view>
+      <view class="track"><view class="fill" style="width: {{spreadProgress}}%;"></view></view>
+      <view class="speed-row">
+        <text class="speed-label">转盘速度</text>
+        <slider
+          class="speed-slider"
+          min="0"
+          max="100"
+          value="{{turnSpeed}}"
+          activeColor="#f2b705"
+          backgroundColor="rgba(255,255,255,0.25)"
+          block-size="18"
+          bindchanging="onTurnSpeedChange"
+          bindchange="onTurnSpeedChange"
+        />
+        <text class="speed-value">{{turnSpeed}}</text>
+      </view>
+      <view class="weigh-actions">
+        <view class="mini-btn" bindtap="onToggleViewMode">{{viewMode ? '返回操作' : '转动视角'}}</view>
+        <view class="mini-btn primary" bindtap="onPipeDone">挤好了，去抹平</view>
+      </view>
+      <view wx:if="{{materialNote}}" class="material-note">{{materialNote}}</view>
+      <view wx:if="{{appliedCream}}" class="mini-btn clear-btn" bindtap="onClearCream">{{reworking ? '正在刮除…' : '刮净本层奶油'}}</view>
+      <scroll-view scroll-x class="color-row">
+        <view
+          wx:for="{{creamColors}}"
+          wx:key="key"
+          class="color-item {{creamColor === item.key ? 'color-active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onSelectCreamColor"
+        >
+          <view class="color-swatch" style="background: {{item.css}};"></view>
+          <text>{{item.name}}</text>
+        </view>
+      </scroll-view>
+    </block>
+
+    <block wx:if="{{phase === 'fill1Spread' || phase === 'fill2Spread' || phase === 'coatSpread'}}">
+      <view class="stir-text">抹平进度 {{spreadProgress}}%（85% 完成）</view>
+      <view class="track"><view class="fill" style="width: {{spreadProgress}}%;"></view></view>
+      <view class="speed-row">
+        <text class="speed-label">转盘速度</text>
+        <slider
+          class="speed-slider"
+          min="0"
+          max="100"
+          value="{{turnSpeed}}"
+          activeColor="#f2b705"
+          backgroundColor="rgba(255,255,255,0.25)"
+          block-size="18"
+          bindchanging="onTurnSpeedChange"
+          bindchange="onTurnSpeedChange"
+        />
+        <text class="speed-value">{{turnSpeed}}</text>
+      </view>
+      <view class="weigh-actions">
+        <view class="mini-btn" bindtap="onToggleViewMode">{{viewMode ? '返回操作' : '转动视角'}}</view>
+        <view class="mini-btn primary" bindtap="onSpreadDone">{{phase === 'coatSpread' ? '完成抹面' : '抹好了，放夹心'}}</view>
+      </view>
+      <view class="op-note">抹刀顶面平贴刀面，抹侧边时把刀立起来</view>
+
+    </block>
+
+    <block wx:if="{{phase === 'fill1Fruit' || phase === 'fill2Fruit'}}">
+      <view class="op-row">
+        <view
+          wx:for="{{fillingOptions}}"
+          wx:key="key"
+          class="op-btn small {{fruitType === item.key ? 'op-active' : ''}} {{item.owned === false ? 'buy-material' : ''}}"
+          data-type="{{item.key}}"
+          bindtap="onSelectFruit"
+        >{{item.name}}{{item.owned === false ? " · " + item.price + " 金币" : ""}}</view>
+      </view>
+      <view class="stir-text">本层已放 {{fruitCount}} 份 · 按订单数量搭配</view>
+      <view wx:if="{{materialNote}}" class="material-note">{{materialNote}}</view>
+      <view wx:if="{{fruitCount}}" class="mini-btn clear-btn" bindtap="onClearFruit">{{reworking ? '正在取走…' : '取走错料 / 重摆'}}</view>
+      <view class="mini-btn primary" bindtap="onNextLayer">{{phase === 'fill1Fruit' ? '盖上第二片' : '盖上第三片'}}</view>
+    </block>
+
+    <block wx:if="{{phase === 'pipe'}}">
+      <view class="stir-text">挤奶油花 {{rosetteCount}} 朵（按订单数量）</view>
+      <view class="op-btn op-main {{pipeBusy ? 'op-disabled' : ''}}" bindtap="onFinishPipe">{{pipeBusy ? '正在挤花…' : '挤花完成，去装饰'}}</view>
+      <view class="op-note">点蛋糕挤花。正中留一小块写字，拖动空处可以转动视角。</view>
+    </block>
+
+    <block wx:if="{{phase === 'deco'}}">
+      <scroll-view scroll-x class="op-row-scroll">
+        <view class="op-row">
+          <view
+            wx:for="{{decoOptions}}"
+            wx:key="key"
+            class="op-btn small {{decoType === item.key ? 'op-active' : ''}} {{item.owned === false ? 'buy-material' : ''}}"
+            data-type="{{item.key}}"
+            bindtap="onSelectDeco"
+          >{{item.name}}{{item.owned === false ? " · " + item.price + " 金币" : ""}}</view>
+        </view>
+      </scroll-view>
+      <view wx:if="{{!decoOptions.length}}" class="op-note">这单只要奶油花，可以写字了。</view>
+      <view class="deco-status">
+        <text class="op-note">已摆 {{decoCount}} 件</text>
+        <view wx:if="{{decoCount}}" class="mini-btn undo-deco" bindtap="onUndoDecoration">撤销上一件</view>
+      </view>
+      <view class="op-btn op-main" bindtap="onFinishDeco">去写祝福</view>
+    </block>
+
+    <block wx:if="{{phase === 'write'}}">
+      <view class="panel-title">祝福落款</view>
+      <view class="op-row wish-modes">
+        <view class="op-btn small {{wishMode==='plaque'?'op-active':''}}" data-mode="plaque" bindtap="onWishMode">巧克力铭牌</view>
+        <view class="op-btn small {{wishMode==='cake'?'op-active':''}}" data-mode="cake" bindtap="onWishMode">蛋糕表面写字</view>
+      </view>
+      <input
+        class="wish-input"
+        value="{{wish}}"
+        bindinput="onWishInput"
+        maxlength="8"
+        placeholder="写一句祝福，如：生日快乐"
+        placeholder-class="wish-placeholder"
+      />
+      <view class="wish-palette">
+        <text class="palette-label">字体颜色</text>
+        <scroll-view scroll-x="{{true}}" show-scrollbar="{{false}}" class="palette-row" id="ink-palette"><view class="palette-track">
+          <view wx:for="{{wishInks}}" wx:key="key" class="color-item {{wishInk === item.key ? 'color-active' : ''}}" data-key="{{item.key}}" data-palette="ink" bindtap="onWishColor">
+            <view wx:if="{{item.css}}" class="color-swatch" style="background: {{item.css}};"></view><text>{{item.name}}</text>
+          </view>
+        </view></scroll-view>
+      </view>
+      <view wx:if="{{wishMode === 'plaque'}}" class="wish-palette">
+        <text class="palette-label">铭牌颜色</text>
+        <scroll-view scroll-x="{{true}}" show-scrollbar="{{false}}" class="palette-row" id="board-palette"><view class="palette-track">
+          <view wx:for="{{wishBoards}}" wx:key="key" class="color-item {{wishBoard === item.key ? 'color-active' : ''}}" data-key="{{item.key}}" data-palette="board" bindtap="onWishColor">
+            <view class="color-swatch" style="background: {{item.css}};"></view><text>{{item.name}}</text>
+          </view>
+        </view></scroll-view>
+      </view>
+      <view class="palette-hint">左右拖动色卡选择更多颜色</view>
+      <view class="weigh-actions">
+        <view class="mini-btn" bindtap="onApplyWish">写上祝福</view>
+        <view class="mini-btn primary {{wishApplying ? 'op-disabled' : ''}}" bindtap="onProduce">出品评分</view>
+      </view>
+      <view class="op-note">单子上写的是「{{order.wish}}」</view>
+    </block>
+
+    <block wx:if="{{phase === 'result'}}">
+      <view class="result-heading"><view class="result-score">{{score}}<text class="result-unit">分</text></view><view class="result-stars">{{stars === 3 ? '★★★' : (stars === 2 ? '★★☆' : '★☆☆')}}</view><view class="result-reward">+{{coinsEarned}}<text>本单金币</text></view></view>
+      <view wx:if="{{starterBonus}}" class="starter-bonus">
+        <view>初始奖励 +{{starterBonus}} 金币</view>
+        <text>第一单已完成，奖励已到账。</text>
+      </view>
+      <view class="result-line">累计 {{totalCoins}} 金币 · 已计入店铺评分</view>
+      <view class="result-line level-up" wx:if="{{leveledUp}}">升级到 Lv.{{level}}！</view>
+      <view class="deduction-summary">{{deductionSummary}}</view>
+      <view class="score-link" bindtap="onOpenScore">查看评分与扣分原因 ›</view>
+      <view class="op-btn op-main" bindtap="onNextOrder">再接一单</view>
+      <view class="mini-btn shop-link" bindtap="onGoShop">去商城</view>
+    </block>
+    </view>
+  </view>
+
+  <view wx:if="{{orderDetailsOpen}}" class="sheet-mask paper-mask" catchtouchmove="onSheetTap">
+    <view class="detail-sheet order-paper {{paperZoom ? 'paper-zoom' : ''}}" style="transform:{{paperTransform}};opacity:{{paperVisible ? 1 : 0}};" aria-role="dialog" aria-label="蛋糕订做单">
+      <view class="paper-pin"></view>
+      <view class="sheet-heading"><text>蛋糕订做单</text><view class="sheet-close" aria-role="button" aria-label="关闭便签" bindtap="onCloseSheet">×</view></view>
+      <scroll-view scroll-y class="paper-scroll">
+        <view class="order-detail-title">{{order.title}}</view>
+        <view class="order-detail-row"><text>奶油</text><view>{{order.creamName}}，里外用同一种</view></view>
+        <view class="order-detail-row"><text>夹心</text><view>{{order.fillingText}}</view></view>
+        <view class="order-detail-row"><text>奶油花</text><view>{{order.rosettes}} 朵</view></view>
+        <view class="order-detail-row"><text>顶饰</text><view>{{order.decorationText}}</view></view>
+        <view class="order-detail-row"><text>写字</text><view>「{{order.wish}}」</view></view>
+        <view class="paper-total">约定报酬　{{order.quote}} 金币</view>
+        <view wx:if="{{missingCost}}" class="paper-shop" bindtap="onGoShop">还缺{{missingNames}} · 去商城 ›</view>
+      </scroll-view>
+    </view>
+  </view>
+  <view wx:if="{{scoreDetailsOpen}}" class="sheet-mask" bindtap="onCloseSheet">
+    <view class="detail-sheet" catchtap="onSheetTap">
+      <view class="sheet-heading"><text>这份蛋糕的评价</text><view class="sheet-close" bindtap="onCloseSheet">关闭 ×</view></view>
+      <block wx:if="{{scoreDetailsOpen}}">
+        <view class="reward-reason">{{rewardReason}}</view>
+        <view class="score-details">
+          <view class="score-detail" wx:for="{{scoreDetails}}" wx:key="key">
+            <view class="score-detail-head"><text>{{item.label}}</text><text>{{item.earned}} / {{item.max}}{{item.deduction ? '（扣 ' + item.deduction + ' 分）' : ''}}</text></view>
+            <view class="score-reason {{item.deduction ? 'deducted' : ''}}">{{item.reason}}</view>
+          </view>
+        </view>
+        <view class="mini-btn primary" bindtap="onCloseSheet">继续营业</view>
+      </block>
+    </view>
+  </view>
+
+  <view class="error-panel" wx:if="{{error}}">
+    <view class="error-title">3D 初始化失败</view>
+    <view class="error-msg">{{error}}</view>
+    <view class="error-hint">请返回首页，再进入操作台重试。</view>
+  </view>
+
+  <view class="loading" wx:if="{{renderPaused}}" bindtap="onResetView">画面暂停 · 点此回到操作位</view>
+  <view class="loading" wx:if="{{!ready && !error}}">正在打开厨房…</view>
+</view>

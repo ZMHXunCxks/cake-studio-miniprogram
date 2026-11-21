@@ -1,0 +1,30 @@
+<view class="preview-page">
+  <view class="preview-head"><view class="title">{{environment ? '厨房试摆' : '蛋糕试摆'}}</view><view class="caption">试摆免费，退出后照常做原来那一单。</view></view>
+  <view class="preview-viewport"><canvas type="webgl" id="preview-canvas" class="preview-canvas" hidden="{{error || renderPaused}}" style="width:{{canvasWidth}};height:{{canvasHeight}}" bindtouchstart="onTouchStart" catchtouchmove="onTouchMove" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd"></canvas></view>
+  <canvas type="2d" id="tex-wall" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-fruit" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cat-photo-1" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cat-photo-2" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cat-photo-3" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-bakery-art" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-art-close" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-art-lounge" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-plaque" class="tex-canvas"></canvas>
+  <view class="preview-tools"><view class="preview-reset" bindtap="onResetView">复位视角</view><view wx:if="{{environment}}" class="preview-toggle" bindtap="onToggleArt">{{placed ? '撤下对比' : '摆上看看'}}</view><block wx:else><view class="preview-undo" bindtap="onUndo">撤销</view><view class="preview-clear" bindtap="onClear">清空 {{count}} 件</view></block></view>
+  <view class="preview-tools preview-views">
+    <view class="{{viewPreset === 'front' ? 'active' : ''}}" data-view="front" bindtap="onPresetView">正面</view>
+    <view class="{{viewPreset === 'left' ? 'active' : ''}}" data-view="left" bindtap="onPresetView">左侧</view>
+    <view class="{{viewPreset === 'right' ? 'active' : ''}}" data-view="right" bindtap="onPresetView">右侧</view>
+    <view class="{{viewPreset === (environment ? 'wide' : 'top') ? 'active' : ''}}" data-view="{{environment ? 'wide' : 'top'}}" bindtap="onPresetView">{{environment ? '全景' : '顶面'}}</view>
+    <view data-zoom="in" bindtap="onZoom">放大</view><view data-zoom="out" bindtap="onZoom">缩小</view>
+  </view>
+  <view class="preview-controls">
+    <view class="product-detail"><image src="{{selected.image}}" mode="aspectFit" bindtap="onPhoto"></image><view><view class="product-name">{{selected.name}} <text>{{selected.price}} 金币</text></view><view class="caption">{{selected.desc}}</view></view></view>
+    <view class="caption">{{environment ? '单指拖动换角度，双指缩放；点商品可换一件。' : '点蛋糕放材料，单指拖动换角度，双指缩放。'}}</view>
+    <view wx:if="{{selected.cat === 'filling'}}" class="preview-tools modes"><view class="{{layer ? 'active' : ''}}" data-layer="yes" bindtap="onLayer">试夹心</view><view class="{{!layer ? 'active' : ''}}" data-layer="no" bindtap="onLayer">试顶面</view></view>
+    <scroll-view wx:if="{{!environment}}" scroll-x class="horizontal"><view class="chips"><view wx:for="{{colors}}" wx:key="key" class="chip {{cream === item.key ? 'active' : ''}}" data-key="{{item.key}}" bindtap="onColor"><text style="background:{{item.css}}" class="swatch"></text>{{item.name}}</view></view></scroll-view>
+    <scroll-view scroll-x class="horizontal"><view class="chips"><view wx:for="{{options}}" wx:key="key" class="choice {{selected.key === item.key ? 'active' : ''}}" data-key="{{item.key}}" bindtap="onSelect"><image src="{{item.image}}" mode="aspectFit"></image><view>{{item.name}}</view></view></view></scroll-view>
+    <view class="back-button" bindtap="onBack">返回商城</view>
+  </view>
+  <view wx:if="{{error || !ready || renderPaused}}" class="preview-loading" bindtap="onRetry">{{error || (renderPaused ? '画面暂停 · 点此恢复预览' : '正在准备试摆场景…')}}</view>
+</view>

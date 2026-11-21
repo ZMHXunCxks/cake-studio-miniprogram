@@ -1,0 +1,23 @@
+{
+  "pages": [
+    "pages/home/home",
+    "pages/shop/shop"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#2b1d16",
+    "navigationBarTitleText": "手作蛋糕坊",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#2b1d16"
+  },
+  "lazyCodeLoading": "requiredComponents",
+  "sitemapLocation": "sitemap.json",
+  "subPackages": [
+    {
+      "root": "pages/kitchen",
+      "pages": [
+        "kitchen",
+        "preview"
+      ]
+    }
+  ]
+}
