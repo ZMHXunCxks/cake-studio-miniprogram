@@ -38,7 +38,7 @@
 
   <!-- 模拟器与手机共用同一批普通 view：模拟器用 CSS 改成上下分区，画布不再压住 HUD -->
   <view class="hud hud-top">
-    <text class="brand">手作蛋糕坊</text>
+    <text class="brand">蛋糕体验坊</text>
     <view class="hud-item hud-btn" bindtap="onResetView">回到操作位</view>
     <view class="hud-item hud-view {{viewPanelOpen ? 'hud-selected' : ''}}" bindtap="onOpenViews">视角</view>
     <view class="hud-item hud-decor {{decorPanelOpen ? 'hud-selected' : ''}}" bindtap="onOpenDecor">背景装饰</view>

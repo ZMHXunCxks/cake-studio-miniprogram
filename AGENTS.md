@@ -2,7 +2,7 @@
 
 ## 项目概况
 
-- 这是一个自用的微信小程序项目「手作蛋糕坊」，包含 3D 蛋糕制作、厨房布置和商城。
+- 这是一个自用的微信小程序项目「蛋糕体验坊」，包含 3D 蛋糕制作、厨房布置和商城。
 - 项目根目录是本文件所在目录；微信小程序代码根目录为 `miniprogram/`，`project.config.json` 中的 `miniprogramRoot` 也是 `miniprogram/`。
 - 主要代码位置：`miniprogram/pages/home/`、`miniprogram/pages/kitchen/`、`miniprogram/pages/shop/`；通用业务和存档逻辑在 `miniprogram/core/`。
 - 使用原生微信小程序。JavaScript（交互逻辑）、WXML（页面结构）、WXSS（样式）负责界面，厨房使用 WebGL（硬件加速绘图）和 Three.js r160（三维图形库）。首页和商城在主包，厨房和试摆共用 `pages/kitchen` 分包。
@@ -33,7 +33,7 @@
 ## 运行与验证
 
 - 手动导入项目、开发者工具端口和真机预览步骤见 `docs/运行与验收指南.md`。
-- 本机启动时，打开微信开发者工具并登录，点「导入项目」，选择含 `project.config.json` 的 `D:\软件\workb缓存\微信小程序`。保留项目已配置的 AppID（小程序身份标识），点「编译」，模拟器应出现「手作蛋糕坊」首页。
+- 本机启动时，打开微信开发者工具并登录，点「导入项目」，选择含 `project.config.json` 的 `D:\软件\workb缓存\微信小程序`。保留项目已配置的 AppID（小程序身份标识），点「编译」，模拟器应出现「蛋糕体验坊」首页。
 - 自动化需要在工具「设置 → 安全设置」开启服务端口。在 PowerShell（Windows 命令行）运行下方命令，本地自动化连接地址是 `ws://127.0.0.1:9420`。
 
 ```powershell

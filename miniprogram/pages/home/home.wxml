@@ -5,7 +5,7 @@
     <view class="home-top"><view class="level-badge">Lv.{{level}} · 我的蛋糕坊</view><view class="coin-badge"><text class="coin-icon">●</text> {{coins}} <text>金币</text></view></view>
     <view class="brand">
 
-      <view class="brand-title">手作蛋糕坊</view>
+      <view class="brand-title">蛋糕体验坊</view>
 
     </view>
     <view class="shop-rating">
