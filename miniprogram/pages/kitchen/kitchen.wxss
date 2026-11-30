@@ -4,6 +4,12 @@
 .brand,.panel-title {font-family:Georgia,"Songti SC",serif;font-weight:700;letter-spacing:2rpx}
 .brand {margin-right:auto;font-size:28rpx;white-space:nowrap;color:#35483d}
 .hud-item {font-size:21rpx;white-space:nowrap;padding:13rpx 11rpx;border-radius:12rpx;color:#415647;background:#edf0e7}
+.hud-view{padding-left:7rpx;padding-right:7rpx}
+.view-panel{order:1;flex:none;width:100%;box-sizing:border-box;padding:7rpx 14rpx;background:#eef0e7;white-space:nowrap}
+.view-actions{display:inline-flex;gap:8rpx;align-items:center}
+.view-choice{padding:9rpx 15rpx;border-radius:10rpx;background:#fffdf8;color:#415647;font-size:22rpx;line-height:1.2;white-space:nowrap}
+.view-choice.selected{background:#425d4b;color:#fffdf6}
+.view-choice.return{background:#e7ddce;color:#594a39}
 .hud-btn-ghost {color:#796452;background:#f1e9da}
 .steps {order:1;display:flex;align-items:center;justify-content:space-between;gap:2rpx;padding:4rpx 24rpx 13rpx;background:#fbf8f1}
 .step {flex:1;padding:7rpx 0;text-align:center;font-size:19rpx;color:#81796c;border-bottom:4rpx solid #e4dfd2}
@@ -61,6 +67,7 @@
 .panel-heading,.decor-option,.wish-palette {display:flex;align-items:center;justify-content:space-between;gap:14rpx}
 .panel-heading .panel-title {margin:0}
 .decor-option {border-bottom:1px solid #e7dfd0;padding:8rpx 0;font-size:25rpx}
+.decor-position {width:100%;min-height:42rpx;font-size:20rpx;padding:7rpx 6rpx;box-sizing:border-box}
 .decor-action,.panel-close {flex:none;min-width:108rpx;min-height:54rpx}
 .wish-palette {display:block;min-width:0;margin:12rpx 0}.wish-palette .palette-label {display:block;margin-bottom:8rpx}
 .palette-label {white-space:nowrap;color:#5e5041;font-size:21rpx}

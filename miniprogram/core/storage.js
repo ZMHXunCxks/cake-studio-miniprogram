@@ -1,4 +1,5 @@
 const { CATALOG, ownedItems, getItem, stockCount } = require('./catalog.js')
+const { ART_LAYOUT, normalizeArtPositions, canPlaceArt, findAvailableArtPosition } = require('./decor-positions.js')
 // 本地存档：自用项目，不接后端，不接登录
 const KEY = 'cake_studio_save_v1'
 
@@ -18,7 +19,8 @@ const DEFAULT_SAVE = {
   quality: 'auto',
   owned: [],
   inventory: {},
-  envOn: {}
+  envOn: {},
+  artPositions: {}
 }
 
 function normalize(raw = {}) {
@@ -31,6 +33,7 @@ function normalize(raw = {}) {
   data.ratingCount = Math.max(0, Math.min(data.completedOrders, Math.floor(Number(data.ratingCount) || 0)))
   data.totalScore = Math.max(0, Math.min(data.ratingCount * 100, Number(data.totalScore) || 0))
   data.envOn = Object.assign({}, data.envOn)
+  data.artPositions = normalizeArtPositions(data.artPositions)
   return data
 }
 
@@ -45,6 +48,15 @@ function toggleEnvironment(snapshot, key) {
   if (!item) return null
   const next = { ...snapshot, envOn: { ...snapshot.envOn, [key]: !item.on } }
   return save(next) ? next : null
+}
+
+function setArtPosition(snapshot, key, x, y) {
+  if (!ART_LAYOUT[key] || !(snapshot.owned || []).includes(key)) return { error: '请先购买这幅挂画' }
+  const positions = normalizeArtPositions(snapshot.artPositions)
+  const occupied = (snapshot.owned || []).filter(item => ART_LAYOUT[item])
+  if (!canPlaceArt(key, x, y, positions, occupied)) return { error: '这里放不下挂画，请点墙面空白处' }
+  const next = { ...snapshot, artPositions: { ...positions, [key]: { x, y } } }
+  return save(next) ? { save: next } : { error: '位置未保存，请重试' }
 }
 
 const STARTER_REWARD = 1000
@@ -101,7 +113,15 @@ function purchase(snapshot, key) {
   if (snapshot.coins < item.price) return { error: '还差 ' + (item.price - snapshot.coins) + ' 金币' }
   const next = { ...snapshot, coins: snapshot.coins - item.price, owned: [...new Set(snapshot.owned.concat(key))] }
   if (item.cat === 'filling') next.inventory = { ...snapshot.inventory, [key]: stockCount(snapshot, key) + 2 }
-  if (item.cat === 'env') next.envOn = { ...snapshot.envOn, [key]: true }
+  if (item.cat === 'env') {
+    next.envOn = { ...snapshot.envOn, [key]: true }
+    if (ART_LAYOUT[key]) {
+      const positions = normalizeArtPositions(snapshot.artPositions)
+      const point = findAvailableArtPosition(key, positions, next.owned.filter(other => ART_LAYOUT[other]))
+      if (!point) return { error: '墙面放不下这幅画，请先调整现有挂画' }
+      next.artPositions = { ...positions, [key]: point }
+    }
+  }
   return save(next) ? { save: next } : { error: '购买没存上，请再试一次' }
 }
 
@@ -127,4 +147,4 @@ function reset() {
   return normalize()
 }
 
-module.exports = { purchase, consumeFillings, load, save, reset, DEFAULT_SAVE, environmentOptions, toggleEnvironment, STARTER_REWARD, withStarterReward, ensureStarterReward, consumeStarterNotice }
+module.exports = { purchase, consumeFillings, load, save, reset, DEFAULT_SAVE, environmentOptions, toggleEnvironment, setArtPosition, STARTER_REWARD, withStarterReward, ensureStarterReward, consumeStarterNotice }

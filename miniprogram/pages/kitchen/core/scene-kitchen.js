@@ -1,4 +1,4 @@
-// 厨房场景：全部用几何体参数生成，不依赖任何外部模型文件
+// 厨房场景：全部用几何体参数生成，保留生产交互节点，静态外观由本地 Blender GLB 替换
 // 单位按米理解：案板高 0.9m，蛋糕直径 0.3m，相机站在台前 0.72m 处
 
 const { buildRoom } = require('./bakery-room.js')
@@ -386,34 +386,18 @@ function buildKitchen(THREE) {
     return mesh
   }
 
-  // 灯光：主光暖色模拟烤箱上方的吊灯，补光冷色避免画面发闷
-  scene.add(new THREE.HemisphereLight(0xfffaf2, 0xd5c0a6, 1.45))
-  scene.add(new THREE.AmbientLight(0xfffcf4, .45))
-
-  const key = new THREE.DirectionalLight(0xffe0b8, 1.7)
-  key.position.set(-2.2, 1.93, 0.4)
-  key.target.position.set(0, 0.72, -0.13)
-  scene.add(key.target)
-  scene.add(key)
-
-  const fill = new THREE.DirectionalLight(0xbfd4ff, 0.4)
-  fill.position.set(1.8, 1.6, -0.6)
-  scene.add(fill)
-
-  const rim = new THREE.PointLight(0xffb066, 0.6, 4)
-  rim.position.set(0.6, 1.9, -0.7)
-  scene.add(rim)
+  require('./render-style.js').lightKitchen(scene)
 
   // 地面与后墙
   const walls = buildRoom(THREE, scene, COUNTER_TOP, mats.wood)
 
   // 案板与桌腿
-  M(new THREE.BoxGeometry(2.4, 0.08, 1.2), mats.wood, 0, COUNTER_TOP - 0.04, 0)
-  M(new THREE.BoxGeometry(2.4, 0.5, 1.16), mats.woodDark, 0, COUNTER_TOP - 0.36, 0)
+  M(new THREE.BoxGeometry(2.4, 0.08, 1.2), mats.wood, 0, COUNTER_TOP - 0.04, 0).name = 'legacy-worktop'
+  M(new THREE.BoxGeometry(2.4, 0.5, 1.16), mats.woodDark, 0, COUNTER_TOP - 0.36, 0).name = 'legacy-table-body'
 
   // 原料低置物架保留（承载四种原料）；原上层木架与三个瓷罐移除，
   // 避免与后墙贴图里的两侧短架、瓷罐重复。
-  M(new THREE.BoxGeometry(1.3, 0.04, 0.3), mats.woodDark, 0, 1.35, -1.3)
+  M(new THREE.BoxGeometry(1.3, 0.04, 0.3), mats.woodDark, 0, 1.35, -1.3).name = 'legacy-ingredient-shelf'
 
   // 工具平放在案板上，整体抬高到案板面之上，避免半截插进木头里
   const bag = buildPipingBag(THREE, mats)
@@ -515,7 +499,7 @@ function buildKitchen(THREE) {
   spongeMat.map = crumb
   const sponge = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.14, 48), spongeMat)
   sponge.position.y = 0.07
-  sponge.visible = false // 整胚仅作占位，正式使用三片结构
+  sponge.visible = true // 出炉到第一刀之前保持完整蛋糕胚外形
   cake.add(sponge)
 
   // 三片蛋糕胚：初始无缝叠放，切片后分离，夹心逐层组装
@@ -524,9 +508,14 @@ function buildKitchen(THREE) {
   for (let i = 0; i < 3; i++) {
     const slice = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, SLICE_H, 48), spongeMat)
     slice.position.y = SLICE_H * (i + 0.5)
+    slice.visible = false
     cake.add(slice)
     slices.push(slice)
   }
+  const remainder = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, SLICE_H * 2, 48), spongeMat)
+  remainder.position.y = SLICE_H
+  remainder.visible = false
+  cake.add(remainder)
 
   // 每层夹心：条纹奶油（裱花袋挤出）+ 光滑奶油（抹刀抹平后）+ 水果组
   // 都挂在对应切片下，切片移动时一起移动
@@ -566,6 +555,15 @@ function buildKitchen(THREE) {
     const geo = isSide
       ? new THREE.CylinderGeometry(0.157, 0.157, 0.142, 64, 1, true)
       : new THREE.CircleGeometry(0.157, 48)
+    if (!isSide) {
+      const position = geo.attributes.position
+      for (let i = 0; i < position.count; i++) {
+        const radius = Math.hypot(position.getX(i), position.getY(i)) / .157
+        position.setZ(i, .010 * Math.max(0, 1 - radius * radius))
+      }
+      position.needsUpdate = true
+      geo.computeVertexNormals()
+    }
     const ridge = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
       color: 0xfff6e8, roughness: 0.7, transparent: true, alphaTest: 0.35
     }))
@@ -610,6 +608,7 @@ function buildKitchen(THREE) {
 
   // 假阴影：不开实时阴影（手机上很吃性能），用半透明圆片代替
   const shadow = M(new THREE.CircleGeometry(0.26, 32), mats.shadow, 0, COUNTER_TOP + 0.001, 0)
+  shadow.name='legacy-contact-shadow'
   shadow.rotation.x = -Math.PI / 2
   shadow.position.y += .002
 
@@ -621,7 +620,7 @@ function buildKitchen(THREE) {
   return {
     scene, camera, target, cake, turntable, mats, COUNTER_TOP,
     oven, spongeMat, pan, scale, bowlA, bowlB, ingredients, whisk,
-    bag: bag.group, nozzle, spatula, serrated, sponge, slices, fillings, outer, SLICE_H,
+    bag: bag.group, nozzle, spatula, serrated, sponge, slices, remainder, fillings, outer, SLICE_H,
     walls
   }
 }

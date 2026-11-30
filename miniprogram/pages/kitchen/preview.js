@@ -1,3 +1,5 @@
+const { configureRenderer } = require('./core/render-style.js')
+const { loadKitchenAssets } = require('./core/kitchen-assets.js')
 const THREE = require('./libs/three.js')
 const adapter = require('./core/gl-adapter.js')
 const { buildKitchen } = require('./core/scene-kitchen.js')
@@ -15,6 +17,7 @@ Page({
     this._sampleOnly = true
     const selected = getItem(options.key) || CATALOG[0]
     this.baseEnv = { ...(getApp().globalData.save?.envOn || {}) }
+    this.baseArtPositions = { ...(getApp().globalData.save?.artPositions || {}) }
     this.activeEnv = { ...this.baseEnv }
     this.setData({ selected, environment: selected.cat === 'env', layer: selected.cat === 'filling', options: CATALOG.filter(item => item.cat === selected.cat) })
   },
@@ -38,7 +41,10 @@ Page({
       this.gl = adapter.patchGL(this.canvas.getContext('webgl', { antialias: true, alpha: false }))
       if (!this.gl) throw new Error('当前设备无法打开 3D 预览')
       this.createRenderer()
+      const assets = await loadKitchenAssets(this)
+      if (this._disposed) return
       this.context = buildKitchen(THREE)
+      assets.install(this.context)
       const ctx = this.context
       this.scene = ctx.scene; this.camera = ctx.camera; this.walls = ctx.walls
       this.camera.aspect = this.width / this.height
@@ -62,6 +68,7 @@ Page({
   },
   createRenderer() {
     this.webglRenderer = new THREE.WebGLRenderer({ canvas: this.canvas, context: this.gl, antialias: true, alpha: false })
+    configureRenderer(this.webglRenderer)
     this.webglRenderer.setPixelRatio(Math.min((wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()).pixelRatio || 1, 2))
     this.webglRenderer.setSize(this.width, this.height, false)
   },
@@ -78,10 +85,11 @@ Page({
       this.contextLost = false
       this.setData({ renderPaused: false })
     }
+    this.context.contactShadows?.update()
     this.webglRenderer.render(this.scene, this.camera)
   },
   refreshDecor() {
-    if (this.decorGroup) applyDecor(THREE, this.decorGroup, this.activeEnv, this.decorTextures)
+    if (this.decorGroup) applyDecor(THREE, this.decorGroup, this.activeEnv, this.decorTextures, this.kitchenAssets, this.baseArtPositions)
   },
   configureCake() {
     const ctx = this.context
@@ -117,7 +125,7 @@ Page({
     this.touchStart = this.touchLast = this.pinchStart = null
     this.zoom = 1
     if (this.data.environment) {
-      const view = decorView(THREE, this.data.selected.key)
+      const view = decorView(THREE, this.data.selected.key, this.baseArtPositions)
       this.orbitTarget = view.target
       const offset = view.position.clone().sub(view.target)
       this.orbitDistance = offset.length()
@@ -309,6 +317,7 @@ Page({
     disposeWallTexture(this)
     const disposed = this.scene ? disposeScene(this.scene, true) : new Set()
     for (const texture of [this.fruitAtlas, ...Object.values(this.decorTextures || {})]) if (texture && !disposed.has(texture)) texture.dispose()
+    if (this.kitchenAssets) { this.kitchenAssets.dispose(); this.kitchenAssets = null }
     if (this.webglRenderer) adapter.disposeRenderer(this.webglRenderer)
   }
 })

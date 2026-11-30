@@ -30,9 +30,9 @@ const CATALOG = [
   { key: 'wallArt', name: '烘焙小画', cat: 'env', price: 240, desc: '挂在后墙中央的空白处' },
   { key: 'catCloseArt', name: '蓝眸猫咪挂画', cat: 'env', price: 280, desc: '猫咪特写照，挂在左侧空白墙面', image: '/images/shop/cat-close.jpg' },
   { key: 'catLoungeArt', name: '慵懒猫咪挂画', cat: 'env', price: 280, desc: '猫咪休憩照，挂在右侧空白墙面', image: '/images/shop/cat-lounge.jpg' },
-  { key: 'catPhoto1Art', name: '地毯猫咪挂画', cat: 'env', price: 280, desc: '文件传输助手 11 月 21 日 20:08 猫照片', image: '/images/shop/cat-photo-1.jpg' },
-  { key: 'catPhoto2Art', name: '探头猫咪挂画', cat: 'env', price: 280, desc: '文件传输助手 11 月 21 日 20:08 猫照片', image: '/images/shop/cat-photo-2.jpg' },
-  { key: 'catPhoto3Art', name: '躲猫猫挂画', cat: 'env', price: 280, desc: '文件传输助手 11 月 21 日 20:08 猫照片', image: '/images/shop/cat-photo-3.jpg' },
+  { key: 'catPhoto1Art', name: '地毯猫咪挂画', cat: 'env', price: 280, desc: '奶白长毛猫坐在木地板上，抬起一只爪子', image: '/images/shop/cat-photo-1.jpg' },
+  { key: 'catPhoto2Art', name: '探头猫咪挂画', cat: 'env', price: 280, desc: '猫咪躲在木柜旁，探出头来张望', image: '/images/shop/cat-photo-2.jpg' },
+  { key: 'catPhoto3Art', name: '躲猫猫挂画', cat: 'env', price: 280, desc: '猫咪从柜子侧边露出半张脸和一只眼睛', image: '/images/shop/cat-photo-3.jpg' },
   { key: 'bunting', name: '三角彩旗', cat: 'env', price: 200, desc: '挂在两侧置物架上方的彩色旗串' },
   { key: 'cabinet', name: '双门冰箱', cat: 'env', price: 1800, desc: '奶绿色双门冰箱，上层冷冻，下层冷藏' }
 ].map(item => ({ ...item, image: item.image || '/images/shop/' + item.key + '.jpg' }))

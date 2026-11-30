@@ -1,3 +1,4 @@
+const { paintedWall } = require('./painted-walls.js')
 // Four inward-facing walls share one atlas. Each quad samples only its own elevation.
 function surfaceTexture(T, sample) {
   const size = 128
@@ -68,7 +69,7 @@ function buildRoom(T, scene, tableTop, wood) {
   const walls = []
   const width = 4.4, depth = 3.8, height = 2.65
   const back = -1.5, front = back + depth, middle = (back + front) / 2
-  const wallMat = new T.MeshBasicMaterial({color: 0xe5ddc5})
+  const wallMat = new T.MeshBasicMaterial({ color: 0xe5e2d7, vertexColors: true, toneMapped: false, side: T.DoubleSide })
   const faces = [
     ['shelves', width, [0,height/2,back], 0],
     ['window', depth, [-width/2,height/2,middle], Math.PI/2],
@@ -76,13 +77,11 @@ function buildRoom(T, scene, tableTop, wood) {
     ['door', width, [0,height/2,front], Math.PI]
   ]
   faces.forEach(([name, span, pos, yaw], index) => {
-    const wall = plane(name, span, height, pos, [0,yaw,0], wallMat)
-    const uv = wall.geometry.attributes.uv
-    for (let i = 0; i < uv.count; i++) {
-      const u = (index % 2 + 0.002 + uv.getX(i)*0.996)/2
-      const v = (1 - Math.floor(index / 2) + 0.002 + uv.getY(i)*0.996)/2
-      uv.setXY(i, u, v)
-    }
+    const wall = new T.Mesh(paintedWall(T, index, span, height), wallMat)
+    wall.name = name
+    wall.position.set(...pos)
+    wall.rotation.y = yaw
+    room.add(wall)
     walls.push(wall)
   })
   const grain = surfaceTexture(T, (x,y) => {
@@ -91,6 +90,7 @@ function buildRoom(T, scene, tableTop, wood) {
     const shade = line*6 + fleck - (y % 32 < 1 ? 22 : 0)
     return [196+shade,144+shade,97+shade,255]
   })
+  grain.colorSpace=T.SRGBColorSpace
   grain.repeat.set(2,2)
   wood.color.setHex(0xffffff)
   wood.map = grain
@@ -99,6 +99,7 @@ function buildRoom(T, scene, tableTop, wood) {
     const shade = ((x>>6)^(y>>6)) ? 13 : 0
     return edge ? [183,165,142,255] : [222-shade,210-shade,181-shade,255]
   })
+  tile.colorSpace=T.SRGBColorSpace
   tile.repeat.set(6,5)
   plane('floor', width,depth,[0,0,middle],[-Math.PI/2,0,0], new T.MeshStandardMaterial({map:tile,roughness:0.9}))
   const ceiling = grain.clone()
@@ -118,7 +119,7 @@ function buildRoom(T, scene, tableTop, wood) {
       float frame=smoothstep(.012,.035,abs(win.x))*smoothstep(.012,.035,abs(win.y));
       frame*=smoothstep(.010,.029,abs(abs(win.x)-.28));
       float leaves=.83+.17*sin(win.x*27.+sin(win.y*31.))*cos(win.y*22.+win.x*13.);
-      gl_FragColor=vec4(1.,.87,.58,.50*edge.x*edge.y*frame*leaves);
+      gl_FragColor=vec4(1.,.97,.88,.12*edge.x*edge.y*frame*leaves);
     }`
   })
   plane('sun-on-floor',width,depth,[0,.002,middle],[-Math.PI/2,0,0],light)
@@ -127,7 +128,7 @@ function buildRoom(T, scene, tableTop, wood) {
   const shaftMat = new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,
     vertexShader:'varying vec2 v; void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'varying vec2 v; void main(){float w=sin(3.14159*v.x);float tail=1.-smoothstep(.4,1.,v.y); gl_FragColor=vec4(1.,.92,.71,.058*w*w*tail);}'
+    fragmentShader:'varying vec2 v; void main(){float w=sin(3.14159*v.x);float tail=1.-smoothstep(.4,1.,v.y); gl_FragColor=vec4(1.,.92,.71,.018*w*w*tail);}'
   })
   for (const z of [-.12,.54]) {
     const geo = new T.BufferGeometry()

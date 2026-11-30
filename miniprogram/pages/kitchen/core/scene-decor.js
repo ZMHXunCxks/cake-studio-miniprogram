@@ -1,17 +1,9 @@
 const { disposeScene } = require('./dispose-scene.js')
+const { ART_LAYOUT, resolveArtPosition } = require('../../../core/decor-positions.js')
 
 const { loadCanvasImage } = require('./canvas-image.js')
 
 // The lower back wall is blank below the painted shelves. These frames also clear the ingredient shelf.
-const ART_LAYOUT = {
-  catPhoto1Art: { x: -.65, y: 1.15, width: .30, height: .40 },
-  catPhoto2Art: { x: .65, y: 1.15, width: .30, height: .40 },
-  catPhoto3Art: { x: 0, y: 1.53, width: .27, height: .36 },
-  wallArt: { x: 0, y: 1.12, width: .34, height: .26 },
-  catCloseArt: { x: -1.23, y: 1.29, width: .44, height: .44 },
-  catLoungeArt: { x: 1.23, y: 1.29, width: .44, height: .44 }
-}
-
 async function loadDecorTextures(page, THREE) {
   const textures = {}
   await Promise.all([
@@ -47,21 +39,24 @@ async function loadDecorTextures(page, THREE) {
   page.refreshDecor()
 }
 
-function artFrame(THREE, key, texture) {
-  const { x, y, width, height } = ART_LAYOUT[key]
+function artFrame(THREE, key, texture, assets, positions = {}) {
+  const { width, height } = ART_LAYOUT[key]
+  const { x, y } = resolveArtPosition(key, positions)
   const art = new THREE.Group()
   art.name = key
   const wood = new THREE.MeshStandardMaterial({ color: 0x96704c, roughness: .72 })
   const matte = new THREE.MeshStandardMaterial({ color: 0xf4e9d4, roughness: .9 })
+  if(assets){const frame=assets.create('art_frame');frame.scale.set(width,height,1);art.add(frame)}else{
   const back = new THREE.Mesh(new THREE.BoxGeometry(width, height, .019), wood)
   art.add(back)
   const paper = new THREE.Mesh(new THREE.PlaneGeometry(width - .022, height - .022), matte)
   paper.position.z = .010
   art.add(paper)
+  }
   if (texture) {
     const photo = new THREE.Mesh(new THREE.PlaneGeometry(width - .052, height - .052),
       new THREE.MeshBasicMaterial({ map: texture }))
-    photo.position.z = .011
+    photo.position.z = .017
     art.add(photo)
   } else if (key === 'wallArt') {
     const icon = new THREE.Mesh(new THREE.CylinderGeometry(.052, .052, .030, 20),
@@ -79,22 +74,23 @@ function artFrame(THREE, key, texture) {
   return art
 }
 
-function decorView(THREE, key) {
+function decorView(THREE, key, positions = {}) {
   const art = ART_LAYOUT[key]
   if (art) {
-    const target = new THREE.Vector3(art.x, art.y, -1.474)
-    return { target, position: target.clone().add(new THREE.Vector3(-art.x * .12, .12, 1.05)) }
+    const { x, y } = resolveArtPosition(key, positions)
+    const target = new THREE.Vector3(x, y, -1.474)
+    return { target, position: target.clone().add(new THREE.Vector3(-x * .12, .12, 1.05)) }
   }
   if (key === 'cabinet') return { target: new THREE.Vector3(-1.54, .76, -.58), position: new THREE.Vector3(-1.24, 1.15, 1.55) }
   if (key === 'bunting') return { target: new THREE.Vector3(0, 2.38, -1.44), position: new THREE.Vector3(0, 1.9, .7) }
   return { target: new THREE.Vector3(0, 1.38, -1.48), position: new THREE.Vector3(.08, 1.56, 1.58) }
 }
 
-function applyDecor(THREE, group, envOn, textures = {}) {
+function applyDecor(THREE, group, envOn, textures = {}, assets, positions = {}) {
   disposeScene(group)
   group.clear()
   for (const key of Object.keys(ART_LAYOUT)) {
-    if (envOn[key]) group.add(artFrame(THREE, key, textures[key]))
+    if (envOn[key]) group.add(artFrame(THREE, key, textures[key], assets, positions))
   }
   if (!envOn.bunting && !envOn.cabinet) return
   if (envOn.bunting) {
@@ -121,7 +117,9 @@ function applyDecor(THREE, group, envOn, textures = {}) {
     }
   }
 
-  if (envOn.cabinet) {
+  if (envOn.cabinet && assets) {
+    const fridge = assets.create('cabinet'); fridge.position.set(-1.54,0,-.58); group.add(fridge)
+  } else if (envOn.cabinet) {
     // Preserve the old purchase key so an installed cabinet becomes an installed fridge.
     const fridge = new THREE.Group()
     fridge.name = 'cabinet'

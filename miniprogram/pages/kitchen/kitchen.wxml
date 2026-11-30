@@ -32,14 +32,28 @@
   <canvas type="2d" id="tex-art-lounge" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-plaque" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-wall" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-tool-wood" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cake-crust" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cake-crumb" class="tex-canvas"></canvas>
 
   <!-- 模拟器与手机共用同一批普通 view：模拟器用 CSS 改成上下分区，画布不再压住 HUD -->
   <view class="hud hud-top">
     <text class="brand">手作蛋糕坊</text>
     <view class="hud-item hud-btn" bindtap="onResetView">回到操作位</view>
+    <view class="hud-item hud-view {{viewPanelOpen ? 'hud-selected' : ''}}" bindtap="onOpenViews">视角</view>
     <view class="hud-item hud-decor {{decorPanelOpen ? 'hud-selected' : ''}}" bindtap="onOpenDecor">背景装饰</view>
     <view class="hud-item hud-btn-ghost" bindtap="onRestart">重做本单</view>
   </view>
+  <scroll-view wx:if="{{viewPanelOpen}}" scroll-x class="hud view-panel">
+    <view class="view-actions">
+      <view class="view-choice {{viewPreset === 'wide' ? 'selected' : ''}}" data-view="wide" bindtap="onChooseView">全景</view>
+      <view class="view-choice {{viewPreset === 'front' ? 'selected' : ''}}" data-view="front" bindtap="onChooseView">正面</view>
+      <view class="view-choice {{viewPreset === 'left' ? 'selected' : ''}}" data-view="left" bindtap="onChooseView">左侧</view>
+      <view class="view-choice {{viewPreset === 'right' ? 'selected' : ''}}" data-view="right" bindtap="onChooseView">右侧</view>
+      <view class="view-choice {{viewPreset === 'top' ? 'selected' : ''}}" data-view="top" bindtap="onChooseView">顶面</view>
+      <view class="view-choice return" data-view="work" bindtap="onChooseView">返回操作</view>
+    </view>
+  </scroll-view>
 
   <view class="hud steps" wx:if="{{!error}}">
     <block wx:for="{{stages}}" wx:key="key">
@@ -57,10 +71,10 @@
 
   <view class="hud hud-tip" wx:if="{{!error}}">
     <text wx:if="{{!decorPanelOpen && (phase==='weigh'||phase==='separate'||phase==='yolkMix'||phase==='whip'||phase==='foldReady'||phase==='fold')}}" class="prep-tag">备料 {{subStep}}/5 · </text>
-    <text>{{decorPanelOpen ? '拖动场景查看背景布置' : tip}}</text>
+    <text>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '点后墙空白处放挂画；拖动可换角度' : '拖动场景查看背景布置') : tip)}}</text>
   </view>
 
-  <view class="hud op-panel" wx:if="{{decorPanelOpen && !error && ready}}">
+  <view class="hud op-panel" wx:if="{{decorPanelOpen && !viewPanelOpen && !error && ready}}">
     <view class="panel-heading">
       <text class="panel-title">背景装饰</text>
       <view class="mini-btn primary panel-close" bindtap="onResetView">完成</view>
@@ -71,13 +85,14 @@
       <text class="decor-name">{{item.name}}</text>
       <view class="decor-actions"><view wx:if="{{item.on}}" class="mini-btn decor-preview" data-key="{{item.key}}" bindtap="onPreviewDecor">查看</view>
       <view class="mini-btn decor-action {{item.on ? 'op-active' : ''}}" data-key="{{item.key}}" bindtap="onToggleDecor">{{item.on ? '撤下' : '布置'}}</view></view>
+      <view wx:if="{{item.on && item.movable}}" class="mini-btn decor-position {{decorPlacementKey === item.key ? 'op-active' : ''}}" data-key="{{item.key}}" bindtap="onSelectDecorPosition">{{decorPlacementKey === item.key ? '取消选位' : '改位置'}}</view>
     </view>
     </view></scroll-view>
     <view wx:if="{{!environmentOptions.length}}" class="op-note">商城购买的店铺布置会出现在这里。</view>
     <view class="mini-btn shop-link" bindtap="onGoShop">去商城</view>
   </view>
 
-  <view class="hud op-panel {{pendingMaterial ? 'choosing-purchase' : ''}}" wx:if="{{!decorPanelOpen && !error && ready}}">
+  <view class="hud op-panel {{pendingMaterial ? 'choosing-purchase' : ''}}" wx:if="{{!decorPanelOpen && !viewPanelOpen && !error && ready}}">
     <view wx:if="{{transitionTitle}}" class="phase-bridge" catchtap="onSheetTap">
       <text class="bridge-from">{{transitionFrom}}</text><text class="bridge-title">{{transitionTitle}}</text>
       <view class="bridge-track"><view></view></view>

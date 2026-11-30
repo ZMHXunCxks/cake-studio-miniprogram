@@ -126,64 +126,96 @@ module.exports = {
     if (this.data.transitionTitle || this.data.phase !== 'slice' || this.data.cutting) return
     this.setData({cutting:true, tip:'锯齿刀沿夹层横切，退刀后移片'})
     const revision = this.workRevision
+    const request = this._cutRequest = (this._cutRequest || 0) + 1
     try {
       await this.initAssembly()
-      if (this.workRevision !== revision || this._disposed || !this.data.cutting || this.data.phase !== 'slice') return
+      if (request !== this._cutRequest || this.workRevision !== revision || this._disposed || !this.data.cutting || this.data.phase !== 'slice') return
       const index = 2-this.data.sliceCount
       const cutY = this.cake.getWorldPosition(new THREE.Vector3()).y + this.SLICE_H*index
-      this.cutMotion = {start:Date.now(), index, cutY}
+      this.cutMotion = {start:Date.now(), index, cutY, originLocal:this.slices[index].position.clone()}
     } catch (err) {
-      if (!this._disposed) this.setData({cutting:false,tip:'工具暂未就绪，请再切一次'})
+      if (!this._disposed && request === this._cutRequest) this.setData({cutting:false,tip:'工具暂未就绪，请再切一次'})
     }
   },
 
+  cancelCut() {
+    this._cutRequest = (this._cutRequest || 0) + 1
+    const a = this.cutMotion
+    if (a) {
+      const slice = this.slices[a.index]
+      this.cake.add(slice); slice.position.copy(a.originLocal)
+      slice.scale.set(1,1,1); slice.rotation.z=0
+    }
+    if (this.data.sliceCount === 0 && this.sponge) {
+      this.sponge.visible = true
+      this.remainder.visible = false
+      this.slices.forEach(slice => { slice.visible = false })
+    } else if (this.data.sliceCount === 1) {
+      this.remainder.visible = true
+      this.slices[0].visible = this.slices[1].visible = false
+      this.slices[2].visible = true
+    }
+    this.cutMotion = null
+    if(this.serrated){this.serrated.position.copy(this.serratedHome);this.serrated.rotation.copy(this.serratedHomeRot)}
+    if(this.spatula){this.spatula.position.copy(this.spatulaHome);this.spatula.rotation.copy(this.spatulaHomeRot);this.spatula.scale.set(1,1,1)}
+    if(this.cutCrumbs)this.cutCrumbs.visible=false
+    if(this.data.cutting)this.setData({cutting:false})
+  },
   advanceCut(now) {
     const a = this.cutMotion
-    const t = Math.min(1, (now-a.start)/2100)
-    const knife = this.serrated
-    const entry = new THREE.Vector3(-.165,a.cutY,.171)
-    const exit = new THREE.Vector3(.165,a.cutY,.171)
-    const ease = v => v*v*(3-2*v)
-    if (t < .21) {
-      const u = ease(t/.21)
-      knife.position.lerpVectors(this.serratedHome,entry,u)
-      knife.position.y += .05*Math.sin(Math.PI*u)
-      knife.rotation.y = this.serratedHomeRot.y*(1-u)
-    } else if (t < .64) {
-      const u = (t-.21)/.43
-      knife.position.lerpVectors(entry,exit,ease(u))
-      knife.position.z += .018*Math.sin(10*Math.PI*u)
-      knife.rotation.y = 0
-    } else {
-      const u = ease(Math.min(1,(t-.64)/.30))
-      const retract = new THREE.Vector3(.20,a.cutY,.36)
-      if (u < .5) knife.position.lerpVectors(exit,retract,u*2)
-      else {
-        knife.position.lerpVectors(retract,this.serratedHome,(u-.5)*2)
-        knife.position.y += .055*Math.sin(Math.PI*(u-.5)*2)
-      }
-      knife.rotation.y = this.serratedHomeRot.y*u
+    if(!a)return
+    const ms = Math.max(0, now-a.start), knife = this.serrated
+    const ease = v => {v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
+    const entry = new THREE.Vector3(-.17,a.cutY,.174)
+    const exit = new THREE.Vector3(.17,a.cutY,.174)
+    const slice = this.slices[a.index]
+    if(ms>=2050 && !a.revealed){
+      a.revealed=true
+      this.sponge.visible=false
+      this.remainder.visible=a.index===2
+      slice.visible=true
+      if(a.index===1){this.slices[0].visible=true;this.slices[1].visible=true}
     }
-    if (t >= .74) {
-      const slice = this.slices[a.index]
-      if (!a.from) {
-        this.scene.attach(slice)
-        a.from = slice.position.clone()
+    if(ms<400){
+      const u=ease(ms/400);knife.position.lerpVectors(this.serratedHome,entry,u);knife.position.y+=.025*Math.sin(Math.PI*u);knife.rotation.y=this.serratedHomeRot.y*(1-u)
+    }else if(ms<650){
+      const u=ease((ms-400)/250);knife.position.copy(entry);knife.position.x-=.008*(1-u);knife.position.y+=.0025*(1-u);knife.rotation.y=0
+    }else if(ms<2050){
+      const u=(ms-650)/1400;knife.position.lerpVectors(entry,exit,ease(u));knife.position.z+=.018*Math.sin(Math.PI*10*u);knife.rotation.y=0
+      slice.position.y=a.originLocal.y+.0014*Math.sin(Math.PI*u)
+      slice.rotation.z=.0025*Math.sin(Math.PI*10*u)
+      if(this.cutCrumbs){
+        this.cutCrumbs.visible=true
+        const positions=this.cutCrumbs.geometry.attributes.position
+        for(let i=0;i<positions.count;i++){
+          const age=(u*2+i*.173)%1
+          positions.setXYZ(i,knife.position.x+.012*Math.sin(i*7),a.cutY-age*age*(a.cutY-COUNTER_TOP-.001),.13+.022*Math.sin(i*3)+age*.014)
+        }
+        positions.needsUpdate=true
       }
-      const u = ease((t-.74)/.26)
-      const park = new THREE.Vector3(a.index===2 ? .34 : -.34,COUNTER_TOP+this.SLICE_H/2,.30)
-      slice.position.lerpVectors(a.from,park,u)
-      slice.position.y += .054*Math.sin(Math.PI*u)
+    }else if(ms<2400){
+      slice.position.copy(a.originLocal);slice.rotation.z=0
+      const u=ease((ms-2050)/350);knife.position.lerpVectors(exit,new THREE.Vector3(.23,a.cutY,.51),u);knife.rotation.y=0
+    }else{
+      if(!a.from){this.scene.attach(slice);a.from=slice.position.clone()}
+      const park = new THREE.Vector3(a.index===2?.34:-.34,COUNTER_TOP+this.SLICE_H/2+.001,.30)
+      const u=ease((ms-2400)/800)
+      slice.position.lerpVectors(a.from,park,u);slice.position.y+=.034*Math.sin(Math.PI*u)
+      slice.rotation.z=ms<3200?.012*Math.sin(Math.PI*u):.0015*Math.sin((ms-3200)/200*Math.PI*2)*(1-ease((ms-3200)/200))
+      knife.position.lerpVectors(new THREE.Vector3(.23,a.cutY,.51),this.serratedHome,ease((ms-2400)/550));knife.rotation.y=this.serratedHomeRot.y*ease((ms-2400)/550)
+      this.spatula.visible=true;this.spatula.rotation.set(0,0,0);this.spatula.scale.set(1.35,1,1.5)
+      this.spatula.position.copy(slice.position).add(new THREE.Vector3(0,-this.SLICE_H/2-.003,.08))
+      if(ms>=3200){this.spatula.position.z+=.23*ease((ms-3200)/200);this.spatula.position.y-=.009*ease((ms-3200)/200)}
+      if(this.cutCrumbs)this.cutCrumbs.visible=false
     }
-    if (t < 1) return
-    this.cutMotion = null
-    knife.position.copy(this.serratedHome)
-    knife.rotation.copy(this.serratedHomeRot)
-    const done = a.index===1
-    const phase = done ? 'fill1Pipe' : 'slice'
-    this.advancePhase({cutting:false,sliceCount:this.data.sliceCount+1,phase,stages:this.buildStagesFor(phase),
-      tip:done ? '选择本层奶油，在胚面上拖动裱花袋' : '第一片已放好，可以切第二刀'})
-    if (done) this.beginPipeStage(phase)
+    if(ms<3400)return
+    slice.rotation.z=0
+    this.cutMotion=null
+    knife.position.copy(this.serratedHome);knife.rotation.copy(this.serratedHomeRot)
+    this.spatula.position.copy(this.spatulaHome);this.spatula.rotation.copy(this.spatulaHomeRot);this.spatula.scale.set(1,1,1)
+    const done=a.index===1,phase=done?'fill1Pipe':'slice'
+    this.advancePhase({cutting:false,sliceCount:this.data.sliceCount+1,phase,stages:this.buildStagesFor(phase),tip:done?'选择本层奶油，在胚面上拖动裱花袋':'第一片已放稳，可以切第二刀'})
+    if(done)this.beginPipeStage(phase)
   },
 
   // ---------- 阶段目标 ----------
@@ -243,7 +275,7 @@ module.exports = {
   },
 
   assemblyTouch(t) {
-    if (this.data.reworking || this.sliceAnims.length) return
+    if (this.data.reworking || this.data.layerBusy || this.sliceAnims.length) return
     const result = this.assemblyHit(t)
     if (!result) return
     const {hit,target} = result
@@ -384,10 +416,13 @@ module.exports = {
         this.sliceAnims.splice(i, 1)
       }
     }
+    if (this.data.layerBusy && !this.sliceAnims.length) {
+      this.setData({ layerBusy: false, tip: '蛋糕片已放稳，现在在胚面拖动裱花袋挤奶油' })
+    }
   },
 
   onPipeDone() {
-    if (PIPE_PHASES.indexOf(this.data.phase) < 0 || this.data.reworking) return
+    if (PIPE_PHASES.indexOf(this.data.phase) < 0 || this.data.reworking || this.data.layerBusy) return
     if (this.data.spreadProgress < 80) {
       wx.showToast({ title: '奶油还没挤满，覆盖到 80% 再抹平', icon: 'none' })
       return
@@ -596,6 +631,7 @@ module.exports = {
     const next = isFirst ? 'fill2Pipe' : 'coatPipe'
     this.advancePhase({
       phase: next,
+      layerBusy: true,
       stages: this.buildStagesFor(next),
       tip: isFirst
         ? '第二层夹心：' + normalizeOrder(this.data.order).fillingText

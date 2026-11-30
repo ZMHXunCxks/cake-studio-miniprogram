@@ -328,7 +328,8 @@ module.exports = {
       this.wishPlane.material.map.needsUpdate = true
       this.wishMount.rotation.order = 'YXZ'
       this.wishMount.rotation.set(plaque ? -.63 : -Math.PI/2,this.wishBearing == null ? -this.turntable.rotation.y : this.wishBearing,0)
-      this.wishMount.position.y = plaque ? .161 : .1444
+      // The cream top rises to .153 at its centre; keep surface lettering above it.
+      this.wishMount.position.y = plaque ? .161 : .154
       this.wishPlane.position.z = plaque ? .0038 : .0002
       this.chocolateBoard.material.color.set(board.edge)
       this.chocolateBoard.visible = plaque

@@ -1,3 +1,5 @@
+const { configureRenderer } = require('./core/render-style.js')
+const { loadKitchenAssets } = require('./core/kitchen-assets.js')
 // 操作台：3D 场景 + 戚风工艺流程状态机
 // 选胚 → 手动称料(用量硬校验) → 分蛋 → 蛋黄糊 → 打发蛋白 → 翻拌(消泡判定)
 //       → 入模 → 烤胚 → 装花嘴 → 抹面(D6-8) → 挤花 → 装饰 → 写字
@@ -9,6 +11,7 @@ const { CREAM_COLORS, WISH_INKS, WISH_BOARDS, BASE_FRUITS, CATALOG, getItem, fil
 const { updateBowlFill } = require('./core/bowl-fill.js')
 const orders = require('../../core/orders.js')
 const storage = require('../../core/storage.js')
+const { ART_LAYOUT } = require('../../core/decor-positions.js')
 const { disposeScene } = require('./core/dispose-scene.js')
 const { loadFruitAtlas } = require('./core/fruit-models.js')
 const { disposeWallTexture, applyWallTexture } = require('./core/wall-texture.js')
@@ -164,7 +167,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     bakeProgress: 0,
     spreadProgress: 0,
     viewMode: false,
+    viewPanelOpen: false,
+    viewPreset: '',
     sliceCount: 0,
+    layerBusy: false,
     fruitType: 'strawberry',
     fruitCount: 0,
     turnSpeed: 20,
@@ -179,6 +185,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     wishInks: WISH_INKS,
     wishBoards: WISH_BOARDS,
     decorPanelOpen: false,
+    decorPlacementKey: '',
     orderDetailsOpen: false, scoreDetailsOpen: false, deductionSummary: '',
     pendingMaterial: null, transitionTitle: '', transitionFrom: '', transitionStage: '', paperZoom: false, paperVisible: false, orderBackdrop: '', paperTransform: 'none',
     environmentOptions: [],
@@ -204,6 +211,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   advancePhase(patch, from) {
     if (this.phaseTransition || this._disposed) return
+    if (patch.phase && patch.phase !== this.data.phase && this.data.viewPanelOpen) {
+      this.setData({ viewPanelOpen: false, viewMode: false, viewPreset: '' }, () => {
+        this.resizeCanvas().catch(error => console.warn('换步后恢复画布尺寸失败', error))
+      })
+    }
     const previous = from || PHASE_CUES[this.data.phase]
     const next = PHASE_CUES[patch.phase]
     const folding = this.data.phase === 'foldReady' && patch.phase === 'fold'
@@ -251,7 +263,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     try {
       // Read the rendered frame before hiding the native canvas, which sits above WebView filters on some phones.
       if (this.canvas?.toDataURL && this.webglRenderer) {
-        this.webglRenderer.render(this.scene, this.camera)
+        this.contactShadows?.update()
+    this.webglRenderer.render(this.scene, this.camera)
         orderBackdrop = this.canvas.toDataURL('image/jpeg', .46)
       }
     } catch (error) {}
@@ -374,7 +387,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.createRenderer()
       this.setData({ canvasRect: { width: this.width, height: this.height, dpr: this.dpr } })
 
+      const assets = await loadKitchenAssets(this)
+      if (this._disposed) return
       const ctx = buildKitchen(THREE)
+      assets.install(ctx)
+      this.contactShadows=ctx.contactShadows
       this.scene = ctx.scene
       this.camera = ctx.camera
       this.turntable = ctx.turntable
@@ -382,6 +399,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.oven = ctx.oven
       this.spongeMat = ctx.spongeMat
       this.sponge = ctx.sponge
+      this.cakeCrustTexture = ctx.cakeCrustTexture
+      this.cakeFallbackMap = ctx.cakeFallbackMap
+      this.remainder = ctx.remainder
       this.pan = ctx.pan
       this.bowlA = ctx.bowlA
       this.bowlB = ctx.bowlB
@@ -402,6 +422,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.outer = ctx.outer
       this.SLICE_H = ctx.SLICE_H
       this.sliceAnims = []
+      const crumbGeo = new THREE.BufferGeometry()
+      crumbGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(18*3),3))
+      this.cutCrumbs = new THREE.Points(crumbGeo,new THREE.PointsMaterial({color:0xb98b4e,size:.0028}))
+      this.cutCrumbs.frustumCulled=false;this.cutCrumbs.visible=false;this.scene.add(this.cutCrumbs)
       this.serrated = ctx.serrated
       this.serratedHome = ctx.serrated.position.clone()
       this.serratedHomeRot = ctx.serrated.rotation.clone()
@@ -529,6 +553,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.webglRenderer = new THREE.WebGLRenderer({
       canvas: this.canvas, context: this.gl, antialias: true, alpha: false
     })
+    configureRenderer(this.webglRenderer)
     this.webglRenderer.setPixelRatio(this.dpr)
     this.webglRenderer.setSize(this.width, this.height, false)
   },
@@ -572,6 +597,14 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     // 倒入动画：拿起 → 瓶口对准碗上方 → 倾斜 → 粒子流出；松手放回置物架
+    // Switching ingredients must keep the previous container's return motion alive.
+    if(this.ingredientHomes) for(const [key,item] of Object.entries(this.ingredients.items)) {
+      if(item===this.pourTarget)continue
+      const home=this.ingredientHomes[key]
+      item.position.lerp(home,.2);item.rotation.z*=.8
+      if(item.position.distanceTo(home)<.001){item.position.copy(home);item.rotation.z=0}
+      if(item.userData.cap)item.userData.cap.visible=true
+    }
     if (this.pourTarget) {
       const pouring = !!this.pourTimer
       const key = this.pourKey
@@ -625,6 +658,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.pipeMotion) this.advanceRosette(Date.now())
     else if (this.pipeQueue && this.pipeQueue.length) this.startRosette(Date.now())
 
+    this.contactShadows?.update()
     this.webglRenderer.render(this.scene, this.camera)
 
     if (!this.data.isDevtools) return
@@ -798,7 +832,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const position = this.cameraHome.clone()
     const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.basePitch, this.baseYaw, 0, 'YXZ'))
     if (this.data.decorPanelOpen) {
-      const preview = decorView(THREE, this.decorPreviewKey)
+      const preview = decorView(THREE, this.decorPreviewKey, getApp().globalData.save?.artPositions)
       position.copy(preview.position)
       this.viewHome = position.clone()
       rotation.setFromRotationMatrix(new THREE.Matrix4().lookAt(position, preview.target, this.camera.up))
@@ -1031,6 +1065,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   advanceStirMotion(now) {
     if (!this.whisk) return
+    const folding=this.data.phase==='fold'||this.data.phase==='foldReady'
+    for(const child of this.whisk.children)if(child.name==='fold-tool')child.visible=folding;else if(child.userData.whiskOnly)child.visible=!folding
     if (!this.isStirPhase() && this.data.phase !== 'foldReady') {
       this.whisk.position.copy(this.whiskHome)
       this.whisk.rotation.copy(this.whiskHomeRot)
@@ -1042,7 +1078,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const strength = Math.max(0, 1 - (now - (this._lastStirAt || 0)) / 300)
     const angle = this._stirMotionAngle || 0
     const level = content.userData.fill?.level || .045
-    this.whisk.position.copy(bowl.group.position).add(new THREE.Vector3(Math.cos(angle) * .035, level - .022 + (this.data.phase === 'foldReady' ? .07 : 0), Math.sin(angle) * .03))
+    const immersion=this.data.phase==='foldReady' ? .002 : .022
+    this.whisk.position.copy(bowl.group.position).add(new THREE.Vector3(Math.cos(angle) * .035, level - immersion, Math.sin(angle) * .03))
     this.whisk.rotation.set(Math.sin(angle) * .15, angle * 1.5, Math.cos(angle) * .15)
     if (strength > 0) updateBowlFill(content, level, angle, strength)
   },
@@ -1086,7 +1123,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.bowlA.contents.finalBatter.visible = false
       this.cake.visible = true
       this.pan.visible = true
-      this.spongeMat.color.set(RAW_SPONGE)
+      this.setCakeAppearance(false)
       // 消泡惩罚延续到成品：整个蛋糕长不高
       this.cake.scale.y = 1 - (loss / 100) * 0.6
       this.advancePhase({
@@ -1117,6 +1154,16 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     })
   },
 
+  setCakeAppearance(baked) {
+    const map = baked ? (this.cakeCrustTexture || this.cakeFallbackMap) : null
+    const color = baked ? (this.cakeCrustTexture ? 0xffffff : BAKED_SPONGE) : RAW_SPONGE
+    for (const material of [this.spongeMat, this.sponge.material]) {
+      material.map = map
+      material.color.setHex(color)
+      material.needsUpdate = true
+    }
+  },
+
   // ---------- 烤胚 ----------
   onBake() {
     if (this.data.transitionTitle || this.data.phase !== 'bake') return
@@ -1142,8 +1189,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.bakeTimer = null
     }
     this.cake.visible = true
+    this.sponge.visible = true
+    this.remainder.visible = false
+    this.slices.forEach(slice => { slice.visible = false })
     this.pan.visible = false
-    this.spongeMat.color.set(BAKED_SPONGE)
+    this.setCakeAppearance(true)
     this.oven.glowMat.color.set(OVEN_DARK)
     this.oven.lampMat.color.set(0x6fdc8c)
     this.advancePhase({
@@ -1197,10 +1247,49 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   onToggleViewMode() {
-    const viewMode = !this.data.viewMode
+    if (this.data.viewPanelOpen) return this.onResetView()
+    this.onOpenViews()
+  },
+
+  onOpenViews() {
+    if (!this.data.ready || !this.camera || this.data.transitionTitle) return
+    if (this.data.viewPanelOpen) return this.onResetView()
     this.onTouchEnd({ type: 'touchcancel' })
-    if (!viewMode) this.frameWork(false)
-    this.setData({ viewMode })
+    if (this.data.pendingMaterial) this.onCancelPurchase()
+    this.setData({ viewMode: true, viewPanelOpen: true, viewPreset: '', decorPanelOpen: false }, () => {
+      this.resizeCanvas().then(() => {
+        if (this.data.viewPanelOpen && !this.data.viewPreset) this.setViewPreset('wide')
+      }).catch(error => console.warn('更新全景画布尺寸失败', error))
+    })
+  },
+
+  onChooseView(e) {
+    const preset = e.currentTarget.dataset.view
+    if (preset === 'work') return this.onResetView()
+    this.setViewPreset(preset)
+  },
+
+  setViewPreset(preset) {
+    if (!this.camera || !['wide', 'front', 'left', 'right', 'top'].includes(preset)) return
+    const view = this.workView()
+    const target = this.cake.visible
+      ? this.cake.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, .08, 0))
+      : view ? view.target.clone() : new THREE.Vector3(0, .9, 0)
+    const angles = {
+      wide: [1.15, .98, .45], front: [.68, 1.02, 0],
+      left: [.72, 1.02, -.9], right: [.72, 1.02, .9], top: [.76, .32, 0]
+    }
+    const [radius, phi, theta] = angles[preset]
+    const sphere = new THREE.Spherical(radius, phi, theta)
+    this.workOrbit = { view: { target, yawLimit: Math.PI, pitchLimits: [.25, 1.35] }, sphere }
+    this.cameraMove = null
+    this.cameraPhase = this.data.phase
+    this.camera.position.setFromSpherical(sphere).add(target)
+    this.camera.lookAt(target)
+    this.camera.updateMatrixWorld()
+    this.yaw = this.camera.rotation.y
+    this.pitch = this.camera.rotation.x
+    this.setData({ viewMode: true, viewPanelOpen: true, viewPreset: preset })
   },
 
   onTurnSpeedChange(e) {
@@ -1218,6 +1307,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         phase: this.data.phase,
         recipe: this.data.recipe,
         eggsLeft: this.data.eggsLeft,
+        sliceCount: this.data.sliceCount,
         turnSpeed: this.data.turnSpeed,
         creamLayers: this.creamLayers, fruitLayers: this.fruitLayers,
         coatCoverage:this.coatCoverage, order: this.data.order
@@ -1247,8 +1337,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     const bakeCake = () => {
       this.cake.visible = true
+      this.sponge.visible = true
+      this.remainder.visible = false
+      this.slices.forEach(slice => { slice.visible = false })
       this.pan.visible = false
-      this.spongeMat.color.set(BAKED_SPONGE)
+      this.setCakeAppearance(true)
     }
     const attachNozzle = () => {
       if (this.nozzlePivot) return
@@ -1291,7 +1384,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       clearBowls()
       this.cake.visible = true
       this.pan.visible = true
-      this.spongeMat.color.set(RAW_SPONGE)
+      this.setCakeAppearance(false)
       this.setData({
         recipe, phase: 'bake', stages: buildStages('bake'),
         tip: '已恢复上次进度：面糊已入模，点「开始烤胚」'
@@ -1305,15 +1398,26 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     attachNozzle()
 
     if (['nozzlePlace', 'nozzleScrew', 'slice'].indexOf(phase) >= 0) {
+      const count = cp.phase === 'slice' && Number.isInteger(cp.sliceCount) ? Math.max(0,Math.min(1,cp.sliceCount)) : 0
+      if(count===1){
+        this.sponge.visible = false
+        this.remainder.visible = true
+        this.slices.forEach(slice => { slice.visible = false })
+        this.slices[2].visible = true
+        const slice=this.slices[2];this.scene.attach(slice);slice.position.set(.34,COUNTER_TOP+this.SLICE_H/2+.001,.30)
+      }
       this.setData({
-        recipe, phase: 'slice', sliceCount: 0, stages: buildStages('slice'),
-        tip: '已恢复上次进度：蛋糕已烤好，从切片继续'
+        recipe, phase: 'slice', sliceCount: count, cutting:false, stages: buildStages('slice'),
+        tip: count ? '已恢复第一刀，继续切第二刀' : '已恢复上次进度：蛋糕已烤好，从切片继续'
       })
       return
     }
 
     await this.initAssembly()
     if (this._disposed || revision!==this.workRevision) return
+    this.sponge.visible = false
+    this.remainder.visible = false
+    this.slices.forEach(slice => { slice.visible = true })
     // Older saves only stored the order, so rebuild layers whose actual ingredients are unknown.
     if (/^(fill2|coat|pipe$|deco$|write$)/.test(phase) && (!cp.creamLayers || !cp.fruitLayers)) phase='fill1Pipe'
     // 组装阶段：先按"已切三片"恢复，再按层固化已完成的夹心
@@ -1373,6 +1477,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   onRestart() {
+    const hadViewPanel = this.data.viewPanelOpen
+    this.cancelCut()
     this.finishPhaseTransition(false)
     clearTimeout(this.paperTimer)
     this.settled = false
@@ -1404,7 +1510,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.ingredients.eggMeshes.forEach((egg) => { egg.visible = true })
     this.cake.visible = false
     this.pan.visible = true
-    this.spongeMat.color.set(RAW_SPONGE)
+    this.sponge.visible = true
+    this.remainder.visible = false
+    this.slices.forEach(slice => { slice.visible = false })
+    this.setCakeAppearance(false)
     this.sponge.scale.set(1, 1, 1)
     this.sponge.position.y = 0.07
     this.oven.glowMat.color.set(OVEN_DARK)
@@ -1481,15 +1590,19 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       defoam: 0,
       bakeProgress: 0,
       spreadProgress: 0,
-      decorPanelOpen: false, orderDetailsOpen: false, scoreDetailsOpen: false, transitionTitle: '', orderBackdrop: '', wishInk: 'auto', wishBoard: 'cocoa', wishApplying: false,
+      decorPanelOpen: false, decorPlacementKey: '', orderDetailsOpen: false, scoreDetailsOpen: false, transitionTitle: '', orderBackdrop: '', wishInk: 'auto', wishBoard: 'cocoa', wishApplying: false,
       viewMode: false, cutting:false, reworking:false, appliedCream:'', materialNote:'', wishMode:'plaque', creamColor:'white', fruitType:'strawberry',
+      viewPanelOpen: false, viewPreset: '',
       sliceCount: 0,
+      layerBusy: false,
       fruitCount: 0,
       rosetteCount: 0,
       pipeBusy: false,
       decoCount: 0,
       wish: '', starterBonus: 0,
       tip: '选一种原料，按住倒入，到目标重量就松手。'
+    }, () => {
+      if (hadViewPanel) this.resizeCanvas().catch(error => console.warn('重做后恢复画布尺寸失败', error))
     })
     this.syncWeighPanel(this.currentItem())
     this.advancePhase({ phase: 'weigh' }, '蛋糕胚 · 圆形戚风')
@@ -1498,13 +1611,17 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   // ---------- 触摸 ----------
   onTouchStart(e) {
     if (this.data.pendingMaterial || this.data.transitionTitle || this.data.orderDetailsOpen || this.data.scoreDetailsOpen) return
+    if (this.data.layerBusy) {
+      wx.showToast({ title: '蛋糕片正在落位，请稍后再挤奶油', icon: 'none' })
+      return
+    }
     const t = this.canvasTouch(e)
     if (!t || !this.camera) return
     this._last = {x:t.x,y:t.y}
     this.gesture = null
     if (this.cameraPhase !== this.data.phase || this.cameraMove) this.frameWork(false)
     if (this.data.decorPanelOpen) {
-      this.gesture = { kind: 'view', phase: this.data.phase }
+      this.gesture = { kind: this.data.decorPlacementKey ? 'decorPlace' : 'view', start: { x: t.x, y: t.y }, phase: this.data.phase }
       return
     }
     if (CAKE_PHASE.test(this.data.phase)) {
@@ -1538,7 +1655,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.gesture) {
       const g = this.gesture
       if (g.phase !== this.data.phase) return
+      if (g.kind === 'decorPlace' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>7) g.kind = 'view'
       if (g.kind==='tap' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>7) g.kind='view'
+      if (g.kind==='view' && this.isAssemblyPhase() && !this.data.viewMode &&
+          Math.hypot(t.x-g.start.x,t.y-g.start.y)<=28 && this.assemblyHit(t)) g.kind='paint'
       if (g.kind==='paint') this.assemblyTouch(t)
       if (g.kind==='view') this.dragCamera(t.x-this._last.x,t.y-this._last.y)
       this._last = {x:t.x,y:t.y}
@@ -1576,16 +1696,21 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       if (this.isAssemblyPhase()) this.assemblyTouch(g.start)
       else this.finishingTouch(g.start)
     }
+    if (g && g.kind === 'decorPlace' && g.phase === this.data.phase && e?.type !== 'touchcancel') this.placeDecorAt(g.start)
     this.gesture = this._last = this.stirCenter = null
   },
 
   onResetView() {
     if (!this.camera) return
     this.onTouchEnd({ type: 'touchcancel' })
-    if (this.data.viewMode || this.data.decorPanelOpen) {
-      this.setData({ viewMode: false, decorPanelOpen: false })
+    const hadPanel = this.data.viewPanelOpen
+    const finish = () => {
+      if (hadPanel) this.resizeCanvas().then(() => this.frameWork(false)).catch(error => console.warn('恢复操作画布尺寸失败', error))
+      else this.frameWork(false)
     }
-    this.frameWork(false)
+    if (this.data.viewMode || this.data.decorPanelOpen || hadPanel) {
+      this.setData({ viewMode: false, decorPanelOpen: false, decorPlacementKey: '', viewPanelOpen: false, viewPreset: '' }, finish)
+    } else finish()
     if (!this.contextLost && this.data.renderPaused) this.setData({ renderPaused: false })
     this.startRenderLoop()
   },
@@ -1628,6 +1753,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   onUnload() {
+    this.cancelCut()
     this.finishPhaseTransition()
     // 从操作台直接返回会销毁页面，onHide 不保证触发；销毁前保存未结算单
     this.saveCheckpoint()
@@ -1637,6 +1763,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   onHide() {
     this._hidden = true
     if (this.data.pendingMaterial) this.onCancelPurchase()
+    this.cancelCut()
     this.finishPhaseTransition()
     this.onTouchEnd({ type: 'touchcancel' })
     // 只停帧、存进度，不做任何状态重置；回来自动接着做
@@ -1663,15 +1790,47 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.data.decorPanelOpen) return this.onResetView()
     this.onTouchEnd({ type: 'touchcancel' })
     this.decorPreviewKey = null
-    this.setData({ decorPanelOpen: true })
-    this.frameWork(true)
+    const hadViewPanel = this.data.viewPanelOpen
+    this.setData({ decorPanelOpen: true, decorPlacementKey: '', viewMode: false, viewPanelOpen: false, viewPreset: '' }, () => {
+      if (hadViewPanel) this.resizeCanvas().then(() => this.frameWork(true)).catch(error => console.warn('布置预览画布尺寸失败', error))
+      else this.frameWork(true)
+    })
   },
 
   onPreviewDecor(e) {
     const key = e.currentTarget.dataset.key
     if (!this.data.environmentOptions.some(item => item.key === key && item.on)) return
     this.decorPreviewKey = key
+    this.setData({ decorPlacementKey: '' })
     this.frameWork(true)
+  },
+
+  onSelectDecorPosition(e) {
+    const key = e.currentTarget.dataset.key
+    if (!this.data.decorPanelOpen || !this.data.environmentOptions.some(item => item.key === key && item.on && item.movable)) return
+    this.onTouchEnd({ type: 'touchcancel' })
+    const selecting = this.data.decorPlacementKey !== key
+    this.decorPreviewKey = key
+    this.setData({ decorPlacementKey: selecting ? key : '' })
+    this.frameWork(true)
+  },
+
+  placeDecorAt(t) {
+    const key = this.data.decorPlacementKey
+    if (!key || !this.walls?.[0] || !this.camera || !this.raycaster) return
+    this.scene.updateMatrixWorld(true)
+    this.camera.updateMatrixWorld()
+    this.raycaster.setFromCamera(new THREE.Vector2(t.x / this.width * 2 - 1, 1 - t.y / this.height * 2), this.camera)
+    const hit = this.raycaster.intersectObject(this.walls[0])[0]
+    if (!hit) return wx.showToast({ title: '请点后墙空白处', icon: 'none' })
+    const app = getApp()
+    const result = storage.setArtPosition(app.globalData.save || {}, key, Number(hit.point.x.toFixed(3)), Number(hit.point.y.toFixed(3)))
+    if (result.error) return wx.showToast({ title: result.error, icon: 'none' })
+    app.globalData.save = result.save
+    this.setData({ decorPlacementKey: '' })
+    this.refreshDecor()
+    this.frameWork(true)
+    wx.showToast({ title: '挂画位置已保存', icon: 'none' })
   },
 
   onToggleDecor(e) {
@@ -1682,18 +1841,21 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       return
     }
     app.globalData.save = next
+    if (this.data.decorPlacementKey === e.currentTarget.dataset.key) this.setData({ decorPlacementKey: '' })
     this.refreshDecor()
     this.decorPreviewKey = next.envOn[e.currentTarget.dataset.key] ? e.currentTarget.dataset.key : null
     this.frameWork(true)
   },
 
   refreshDecor() {
-    const environmentOptions = storage.environmentOptions(getApp().globalData.save || {})
+    const save = getApp().globalData.save || {}
+    const environmentOptions = storage.environmentOptions(save).map(item => ({ ...item, movable: !!ART_LAYOUT[item.key] }))
     const active = {}
     for (const item of environmentOptions) active[item.key] = item.on
-    const layout = JSON.stringify(active)
+    const positions = save.artPositions || {}
+    const layout = JSON.stringify([active, positions])
     if (this.environmentLayout !== layout) {
-      applyDecor(THREE, this.decorGroup, active, this.decorTextures)
+      applyDecor(THREE, this.decorGroup, active, this.decorTextures, this.kitchenAssets, positions)
       this.environmentLayout = layout
     }
     this.setData({ environmentOptions })
@@ -1784,6 +1946,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       }
       this.scene = null
     }
+    if (this.kitchenAssets) { this.kitchenAssets.dispose(); this.kitchenAssets = null }
     this.fruitAtlas = null
     this.decorTextures = null
     if (this.webglRenderer) {

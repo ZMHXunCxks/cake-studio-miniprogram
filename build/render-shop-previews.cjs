@@ -9,8 +9,8 @@ const { CATALOG } = require('../miniprogram/core/catalog.js')
 const keys = process.argv.slice(2)
 const products = CATALOG.filter(item => !['catCloseArt', 'catLoungeArt'].includes(item.key) && (!keys.length || keys.includes(item.key)))
 const entry = 'pages/kitchen/core/'
-const moduleNames = ['cake-decor.js', 'scene-decor.js', 'fruit-models.js', 'dispose-scene.js', 'canvas-image.js']
-const factory = moduleNames.map(name => JSON.stringify(name) + ':function(require,module,exports){\n' +
+const moduleNames = ['cake-decor.js', 'scene-decor.js', 'fruit-models.js', 'dispose-scene.js', 'canvas-image.js', 'kitchen-assets.js', 'render-style.js', '../libs/gltf-loader.js', '../libs/gltf-geometry-utils.js']
+const factory = moduleNames.map(name => JSON.stringify(path.basename(name)) + ':function(require,module,exports){\n' +
   fs.readFileSync(path.join(root, entry, name), 'utf8') + '\n}').join(',\n')
 const script = `
 const factories={${factory}};
@@ -30,18 +30,20 @@ async function main(){
  const load=url=>new Promise((resolve,reject)=>new THREE.TextureLoader().load(url,map=>{map.colorSpace=THREE.SRGBColorSpace;resolve(map)},undefined,reject));
  const plaque=await load('/images/shop/birthday-label.png');
  const photoTextures={catCloseArt:await load('/images/shop/cat-close.jpg'),catLoungeArt:await load('/images/shop/cat-lounge.jpg')};
+ const {createAssetKit}=require('kitchen-assets.js'); const {GLTFLoader}=require('gltf-loader.js');
+ const kit=createAssetKit((await new GLTFLoader().parseAsync(await (await fetch('/pages/kitchen/models/kitchen-kit.glb')).arrayBuffer(),'' )).scene);
  const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
  renderer.setSize(192,192);
  const scene=new THREE.Scene();scene.background=new THREE.Color(0xf1ebde);
- scene.add(new THREE.HemisphereLight(0xfffbef,0x8b9480,2));
- const light=new THREE.DirectionalLight(0xfff0dc,2.2);light.position.set(-1,2,2);scene.add(light);
+ require('render-style.js').configureRenderer(renderer);
+ require('render-style.js').lightKitchen(scene);
  const camera=new THREE.PerspectiveCamera(38,1,.0001,100);
  for(const item of items){
   let model;
   if(item.cat==='deco')model=createDecorationModel(item.key,plaque);
   else if(item.cat==='filling')model=createFruitModel(item.key,null,false);
   else{
-   const group=new THREE.Group();applyDecor(THREE,group,{[item.key]:true},photoTextures);
+   const group=new THREE.Group();applyDecor(THREE,group,{[item.key]:true},photoTextures,kit);
    model=group.getObjectByName(item.key);group.remove(model);model.position.set(0,0,0);
   }
   scene.add(model);scene.updateMatrixWorld(true);
