@@ -3,13 +3,13 @@ const T = require('../libs/three.js')
 function configureRenderer(renderer) {
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.10
+  renderer.toneMappingExposure = 1.02
   renderer.shadowMap.enabled = false
 }
 
 function lightKitchen(scene) {
-  scene.add(new T.HemisphereLight(0xfffbf2, 0x9fae9e, 1.65))
-  const key = new T.DirectionalLight(0xfff0dd, 2.3)
+  scene.add(new T.HemisphereLight(0xfff4df, 0x694832, 1.28))
+  const key = new T.DirectionalLight(0xffe6c5, 2.15)
   key.name = 'window-key-light'
   key.position.set(-2.2, 2.30, .4)
   key.target.position.set(0, .82, -.13)

@@ -20,6 +20,7 @@ const CAKE_PHASE = /^(slice|fill[12]|coat|pipe$|deco$|write$|result$)/
 const BOWL_PHASE = /^(separate|yolkMix|whip|foldReady|fold)$/
 const PITCH_MIN = -.86
 const PITCH_MAX = .60
+const TOUCH_TAP_SLOP = 12
 
 const RAW_SPONGE = 0xf2e2bd
 const BAKED_SPONGE = 0xe0aa5e
@@ -211,9 +212,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   advancePhase(patch, from) {
     if (this.phaseTransition || this._disposed) return
-    if (patch.phase && patch.phase !== this.data.phase && this.data.viewPanelOpen) {
-      this.setData({ viewPanelOpen: false, viewMode: false, viewPreset: '' }, () => {
-        this.resizeCanvas().catch(error => console.warn('换步后恢复画布尺寸失败', error))
+    if (patch.phase && patch.phase !== this.data.phase && (this.data.viewPanelOpen || this.data.decorPanelOpen)) {
+      this.setData({ viewPanelOpen: false, decorPanelOpen: false, decorPlacementKey: '', viewMode: false, viewPreset: '' }, () => {
+        this.resizeCanvas(true).catch(error => console.warn('换步后恢复画布尺寸失败', error))
       })
     }
     const previous = from || PHASE_CUES[this.data.phase]
@@ -241,9 +242,16 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       change.committed = true
       this.setData({ ...patch, transitionStage: 'moving' }, () => {
         if (this.phaseTransition !== change || this._disposed) return
-        this.frameWork(true, PHASE_CAMERA_MS)
-        if (patch.phase === 'nozzlePlace') this.initAssembly().catch(() => {})
-        this.transitionTimer = setTimeout(reveal, PHASE_CAMERA_MS)
+        this.resizeCanvas(true).then(() => {
+          if (this.phaseTransition !== change || this._disposed) return
+          this.frameWork(true, PHASE_CAMERA_MS)
+          if (patch.phase === 'nozzlePlace') this.initAssembly().catch(() => {})
+          this.transitionTimer = setTimeout(reveal, PHASE_CAMERA_MS)
+        }).catch(error => {
+          console.warn('换步后测量画布失败', error)
+          this.frameWork(true, PHASE_CAMERA_MS)
+          this.transitionTimer = setTimeout(reveal, PHASE_CAMERA_MS)
+        })
       })
     }, PHASE_FADE_MS)
   },
@@ -449,7 +457,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.camera.updateMatrixWorld()
       this.canvasRect = rect
       // 镜头尺寸和朝向确定后再排布后墙，图片加载失败保留原墙。
-      applyWallTexture(this, '/pages/kitchen/images/bakery-walls.jpg')
+      applyWallTexture(this, '/pages/kitchen/images/bakery-walls-v2.jpg')
       loadFruitAtlas(this)
       loadDecorTextures(this, THREE)
 
@@ -902,9 +910,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   canvasTouch(e) {
     const t = e.touches && e.touches[0]
     if (!t) return null
-    if (Number.isFinite(t.x) && Number.isFinite(t.y)) return t
-    if (!this.canvasRect || !Number.isFinite(t.clientX) || !Number.isFinite(t.clientY)) return null
-    return { x: t.clientX - this.canvasRect.left, y: t.clientY - this.canvasRect.top }
+    const rect = this.canvasRect || { left: 0, top: 0 }
+    if (Number.isFinite(t.clientX) && Number.isFinite(t.clientY)) return { x: t.clientX - rect.left, y: t.clientY - rect.top }
+    if (Number.isFinite(t.pageX) && Number.isFinite(t.pageY)) return { x: t.pageX - rect.left, y: t.pageY - rect.top }
+    if (Number.isFinite(t.x) && Number.isFinite(t.y)) return { x: t.x, y: t.y }
+    return null
   },
 
   onDiscard() {
@@ -1257,7 +1267,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.onTouchEnd({ type: 'touchcancel' })
     if (this.data.pendingMaterial) this.onCancelPurchase()
     this.setData({ viewMode: true, viewPanelOpen: true, viewPreset: '', decorPanelOpen: false }, () => {
-      this.resizeCanvas().then(() => {
+      this.resizeCanvas(true).then(() => {
         if (this.data.viewPanelOpen && !this.data.viewPreset) this.setViewPreset('wide')
       }).catch(error => console.warn('更新全景画布尺寸失败', error))
     })
@@ -1655,8 +1665,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.gesture) {
       const g = this.gesture
       if (g.phase !== this.data.phase) return
-      if (g.kind === 'decorPlace' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>7) g.kind = 'view'
-      if (g.kind==='tap' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>7) g.kind='view'
+      if (g.kind === 'decorPlace' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>TOUCH_TAP_SLOP) g.kind = 'view'
+      if (g.kind==='tap' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>TOUCH_TAP_SLOP) g.kind='view'
       if (g.kind==='view' && this.isAssemblyPhase() && !this.data.viewMode &&
           Math.hypot(t.x-g.start.x,t.y-g.start.y)<=28 && this.assemblyHit(t)) g.kind='paint'
       if (g.kind==='paint') this.assemblyTouch(t)
@@ -1703,9 +1713,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   onResetView() {
     if (!this.camera) return
     this.onTouchEnd({ type: 'touchcancel' })
-    const hadPanel = this.data.viewPanelOpen
+    const hadPanel = this.data.viewPanelOpen || this.data.decorPanelOpen
     const finish = () => {
-      if (hadPanel) this.resizeCanvas().then(() => this.frameWork(false)).catch(error => console.warn('恢复操作画布尺寸失败', error))
+      if (hadPanel) this.resizeCanvas(true).then(() => this.frameWork(false)).catch(error => console.warn('恢复操作画布尺寸失败', error))
       else this.frameWork(false)
     }
     if (this.data.viewMode || this.data.decorPanelOpen || hadPanel) {
@@ -1734,7 +1744,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.webglRenderer) this.resizeCanvas().catch(error => console.warn('更新操作台尺寸失败', error))
   },
 
-  async resizeCanvas() {
+  async resizeCanvas(deferFrame = false) {
     const rect = await new Promise(resolve => wx.createSelectorQuery().in(this).select('.canvas-viewport').boundingClientRect().exec(result => resolve(result[0])))
     if (this._disposed || !this.webglRenderer || !rect || !rect.width || !rect.height) return
     this.canvasRect = rect
@@ -1746,7 +1756,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.camera.aspect = this.width / this.height
     this.camera.updateProjectionMatrix()
     const move = this.cameraMove
-    if (this.data.transitionStage !== 'out') {
+    if (!deferFrame && this.data.transitionStage !== 'out') {
       this.frameWork(!!move || !!this.data.transitionTitle, move ? Math.max(1, move.duration - (Date.now() - move.start)) : PHASE_CAMERA_MS)
     }
     this.setData({ canvasRect: { width: this.width, height: this.height, dpr: this.dpr } })
@@ -1790,10 +1800,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.data.decorPanelOpen) return this.onResetView()
     this.onTouchEnd({ type: 'touchcancel' })
     this.decorPreviewKey = null
-    const hadViewPanel = this.data.viewPanelOpen
     this.setData({ decorPanelOpen: true, decorPlacementKey: '', viewMode: false, viewPanelOpen: false, viewPreset: '' }, () => {
-      if (hadViewPanel) this.resizeCanvas().then(() => this.frameWork(true)).catch(error => console.warn('布置预览画布尺寸失败', error))
-      else this.frameWork(true)
+      this.resizeCanvas(true).then(() => this.frameWork(true)).catch(error => console.warn('布置预览画布尺寸失败', error))
     })
   },
 
@@ -1842,12 +1850,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     app.globalData.save = next
     if (this.data.decorPlacementKey === e.currentTarget.dataset.key) this.setData({ decorPlacementKey: '' })
-    this.refreshDecor()
     this.decorPreviewKey = next.envOn[e.currentTarget.dataset.key] ? e.currentTarget.dataset.key : null
-    this.frameWork(true)
+    this.refreshDecor(() => {
+      this.resizeCanvas(true).then(() => this.frameWork(true)).catch(error => console.warn('布置更新后测量画布失败', error))
+    })
   },
 
-  refreshDecor() {
+  refreshDecor(afterUpdate) {
     const save = getApp().globalData.save || {}
     const environmentOptions = storage.environmentOptions(save).map(item => ({ ...item, movable: !!ART_LAYOUT[item.key] }))
     const active = {}
@@ -1858,7 +1867,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       applyDecor(THREE, this.decorGroup, active, this.decorTextures, this.kitchenAssets, positions)
       this.environmentLayout = layout
     }
-    this.setData({ environmentOptions })
+    this.setData({ environmentOptions }, () => {
+      if (typeof afterUpdate === 'function') afterUpdate()
+    })
   },
 
   selectMaterial(key, options, field) {

@@ -8,14 +8,14 @@ const COUNTER_TOP = 0.9
 
 function makeMaterials(THREE) {
   return {
-    wood: new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.82, metalness: 0.02 }),
-    woodDark: new THREE.MeshStandardMaterial({ color: 0x5d3a20, roughness: 0.9 }),
-    wall: new THREE.MeshStandardMaterial({ color: 0x6b4a35, roughness: 0.95 }),
-    floor: new THREE.MeshStandardMaterial({ color: 0x3a2a1f, roughness: 0.95 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x8a5634, roughness: 0.7, metalness: 0 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x4b2d1e, roughness: 0.78, metalness: 0 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0x39251b, roughness: 0.95 }),
+    floor: new THREE.MeshStandardMaterial({ color: 0x2c1e16, roughness: 0.92 }),
     metal: new THREE.MeshStandardMaterial({ color: 0xcfc4b4, roughness: 0.32, metalness: 0.75 }),
-    sponge: new THREE.MeshStandardMaterial({ color: 0xe8c07a, roughness: 0.95 }),
-    cream: new THREE.MeshStandardMaterial({ color: 0xfff4e2, roughness: 0.62 }),
-    ceramic: new THREE.MeshStandardMaterial({ color: 0xf3ede2, roughness: 0.25 }),
+    sponge: new THREE.MeshStandardMaterial({ color: 0xe8c07a, roughness: 0.92 }),
+    cream: new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: 0.58 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: 0xfff0d8, roughness: 0.3 }),
     glass: new THREE.MeshStandardMaterial({ color: 0xd8e6dd, roughness: 0.15, metalness: 0.1 }),
     shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false })
   }
@@ -249,7 +249,7 @@ function buildScale(THREE, mats) {
 function buildYolkBowl(THREE, mats) {
   const group = new THREE.Group()
   const bowlMat = new THREE.MeshStandardMaterial({
-    color: 0xf3ede2, roughness: 0.25, side: THREE.DoubleSide
+    color: 0xfff0d8, roughness: 0.3, metalness: 0, side: THREE.DoubleSide
   })
   const profile = [
     new THREE.Vector2(0.0, 0.0),
@@ -296,11 +296,11 @@ function buildYolkBowl(THREE, mats) {
   return { group, contents }
 }
 
-// 蛋白碗（不锈钢）：蛋白液 → 泡沫（体积膨胀）→ 硬性发泡的尖角
+// 奶油陶瓷蛋白碗：蛋白液 → 泡沫（体积膨胀）→ 硬性发泡的尖角
 function buildWhiteBowl(THREE, mats) {
   const group = new THREE.Group()
   const bowlMat = new THREE.MeshStandardMaterial({
-    color: 0xc9c2b6, roughness: 0.28, metalness: 0.7, side: THREE.DoubleSide
+    color: 0xfff0d8, roughness: 0.3, metalness: 0, side: THREE.DoubleSide
   })
   const profile = [
     new THREE.Vector2(0.0, 0.0),

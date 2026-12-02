@@ -1,3 +1,4 @@
+@import "../../styles/bakery-theme.wxss";
 @import "./order-hand.wxss";
 .stage {position:fixed;inset:0;height:100%;width:100%;overflow:hidden;display:flex;flex-direction:column;background:#f6f1e7;color:#332c24;font-family:-apple-system,"PingFang SC",sans-serif}
 .hud-top {order:0;display:flex;align-items:center;gap:8rpx;padding:13rpx 18rpx 9rpx;background:#fbf8f1}

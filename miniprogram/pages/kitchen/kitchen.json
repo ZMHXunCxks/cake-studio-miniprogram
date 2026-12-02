@@ -1,6 +1,7 @@
 {
   "navigationBarTitleText": "操作台",
-  "navigationBarBackgroundColor": "#405a49",
+  "navigationBarBackgroundColor": "#2b1d16",
+  "navigationBarTextStyle": "white",
   "disableScroll": true,
   "usingComponents": {}
 }

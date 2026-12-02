@@ -95,9 +95,10 @@ function buildRoom(T, scene, tableTop, wood) {
   wood.color.setHex(0xffffff)
   wood.map = grain
   const tile = surfaceTexture(T, (x,y) => {
-    const edge = x%64 < 2 || y%64 < 2
-    const shade = ((x>>6)^(y>>6)) ? 13 : 0
-    return edge ? [183,165,142,255] : [222-shade,210-shade,181-shade,255]
+    const row=Math.floor(y/32), offset=row%2?32:0, boardX=(x+offset)%64
+    const grain=4*Math.sin(y*.42+Math.sin(x*.06)*1.2)+2*Math.sin(x*.74+y*.13)
+    const seam=boardX<2||y%32<2?18:0
+    return [128+grain-seam,78+grain*.72-seam*.72,46+grain*.48-seam*.42,255]
   })
   tile.colorSpace=T.SRGBColorSpace
   tile.repeat.set(6,5)

@@ -1,5 +1,7 @@
 {
   "navigationBarTitleText": "材料商城",
+  "navigationBarBackgroundColor": "#2b1d16",
+  "navigationBarTextStyle": "white",
   "usingComponents": {},
   "disableScroll": true
 }

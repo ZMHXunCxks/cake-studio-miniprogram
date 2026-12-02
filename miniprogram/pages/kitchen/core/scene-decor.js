@@ -105,7 +105,7 @@ function applyDecor(THREE, group, envOn, textures = {}, assets, positions = {}) 
     line.rotation.z = Math.PI / 2
     line.position.set(0, 2.40, -1.44)
     bunting.add(line)
-    const colors = [0xf2b705, 0xe07a3f, 0xffc9d4, 0x7fa8d0, 0x9fe6b0]
+    const colors = [0xd5ae63, 0xc97c54, 0xd99dad, 0x7790a2, 0x8fa38c]
     for (let i = 0; i < 9; i++) {
       const flag = new THREE.Mesh(
         new THREE.ConeGeometry(0.035, 0.07, 3),
@@ -123,9 +123,9 @@ function applyDecor(THREE, group, envOn, textures = {}, assets, positions = {}) 
     // Preserve the old purchase key so an installed cabinet becomes an installed fridge.
     const fridge = new THREE.Group()
     fridge.name = 'cabinet'
-    const enamel = new THREE.MeshStandardMaterial({ color: 0xc2d8c9, roughness: .32, metalness: .12 })
-    const trim = new THREE.MeshStandardMaterial({ color: 0x4f6059, roughness: .66 })
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xe4dfd0, metalness: .38, roughness: .28 })
+    const enamel = new THREE.MeshStandardMaterial({ color: 0xf2e3c8, roughness: .34, metalness: 0 })
+    const trim = new THREE.MeshStandardMaterial({ color: 0x815332, roughness: .66 })
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xc5a16d, metalness: .32, roughness: .36 })
     const part = (width, height, depth, x, y, z, material) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material)
       mesh.position.set(x, y, z)

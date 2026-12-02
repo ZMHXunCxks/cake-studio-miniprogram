@@ -34,7 +34,7 @@ const CATALOG = [
   { key: 'catPhoto2Art', name: '探头猫咪挂画', cat: 'env', price: 280, desc: '猫咪躲在木柜旁，探出头来张望', image: '/images/shop/cat-photo-2.jpg' },
   { key: 'catPhoto3Art', name: '躲猫猫挂画', cat: 'env', price: 280, desc: '猫咪从柜子侧边露出半张脸和一只眼睛', image: '/images/shop/cat-photo-3.jpg' },
   { key: 'bunting', name: '三角彩旗', cat: 'env', price: 200, desc: '挂在两侧置物架上方的彩色旗串' },
-  { key: 'cabinet', name: '双门冰箱', cat: 'env', price: 1800, desc: '奶绿色双门冰箱，上层冷冻，下层冷藏' }
+  { key: 'cabinet', name: '双门冰箱', cat: 'env', price: 1800, desc: '奶油白双门冰箱，上层冷冻，下层冷藏' }
 ].map(item => ({ ...item, image: item.image || '/images/shop/' + item.key + '.jpg' }))
 
 const BASE_FRUITS = [

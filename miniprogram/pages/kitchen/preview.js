@@ -9,6 +9,7 @@ const { loadFruitAtlas, createFruitModel } = require('./core/fruit-models.js')
 const { createDecorationModel } = require('./core/cake-decor.js')
 const { disposeScene } = require('./core/dispose-scene.js')
 const { CATALOG, CREAM_COLORS, getItem } = require('../../core/catalog.js')
+const TAP_SLOP = 12
 
 Page({
   data: { ready: false, error: '', renderPaused: false, canvasWidth: '100%', canvasHeight: '100%', selected: {}, options: [], environment: false, count: 0, layer: false, cream: 'white', colors: CREAM_COLORS, placed: false, viewPreset: 'front' },
@@ -55,7 +56,7 @@ Page({
       this.trialGroup = new THREE.Group(); ctx.cake.add(this.trialGroup)
       this.decorGroup = new THREE.Group(); this.scene.add(this.decorGroup)
       this.raycaster = new THREE.Raycaster()
-      await Promise.all([applyWallTexture(this, '/pages/kitchen/images/bakery-walls.jpg'), loadFruitAtlas(this), loadDecorTextures(this, THREE)])
+      await Promise.all([applyWallTexture(this, '/pages/kitchen/images/bakery-walls-v2.jpg'), loadFruitAtlas(this), loadDecorTextures(this, THREE)])
       if (this._disposed) return
       this.configureCake()
       this.selectProduct(this.data.selected)
@@ -194,7 +195,9 @@ Page({
     if (this.trialGroup.children.length >= 16) return wx.showToast({ title: '试摆最多 16 件，可以先撤销或清空', icon: 'none' })
     const item = this.data.selected
     const radius = item.cat === 'deco' ? .028 : .016
-    if (Math.hypot(x, z) + radius > .15) return
+    if (Math.hypot(x, z) + radius > .15) return wx.showToast({ title: '请点蛋糕表面放材料', icon: 'none' })
+    // The centered demo item is only a preview sample; let the first real tap replace it.
+    if (!sample && this._sampleOnly && this.trialGroup.children.length) this.onClear()
     if (this.trialGroup.children.some(mesh => Math.hypot(mesh.position.x - x, mesh.position.z - z) < radius + mesh.userData.trialRadius)) return wx.showToast({ title: '这里已有材料，试试旁边', icon: 'none' })
     const model = item.cat === 'deco' ? createDecorationModel(item.key, this.decorTextures?.plaque) : createFruitModel(item.key, this.fruitAtlas, this.data.layer)
     model.userData.trialRadius = radius
@@ -214,10 +217,16 @@ Page({
     this.setData({ count: 0 })
   },
   point(touch) {
+    if (!touch) return null
+    const rect = this.canvasRect || { left: 0, top: 0 }
+    if (Number.isFinite(touch.clientX) && Number.isFinite(touch.clientY)) {
+      return { x: touch.clientX - rect.left, y: touch.clientY - rect.top }
+    }
+    if (Number.isFinite(touch.pageX) && Number.isFinite(touch.pageY)) {
+      return { x: touch.pageX - rect.left, y: touch.pageY - rect.top }
+    }
     if (Number.isFinite(touch.x) && Number.isFinite(touch.y)) return { x: touch.x, y: touch.y }
-    const clientX = touch.clientX == null ? touch.x : touch.clientX
-    const clientY = touch.clientY == null ? touch.y : touch.clientY
-    return { x: clientX - this.canvasRect.left, y: clientY - this.canvasRect.top }
+    return null
   },
   touchDistance(touches) {
     const a = this.point(touches[0]), b = this.point(touches[1])
@@ -245,7 +254,7 @@ Page({
     }
     if (!this.touchLast || !e.touches[0]) return
     const point = this.point(e.touches[0])
-    if (Math.hypot(point.x - this.touchStart.x, point.y - this.touchStart.y) > 6) this.dragged = true
+    if (Math.hypot(point.x - this.touchStart.x, point.y - this.touchStart.y) > TAP_SLOP) this.dragged = true
     if (this.dragged) {
       this.yaw -= (point.x - this.touchLast.x) * .008
       if (this.data.environment) this.yaw = THREE.MathUtils.clamp(this.yaw, -.85, .85)

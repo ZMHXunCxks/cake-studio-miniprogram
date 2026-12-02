@@ -1,6 +1,22 @@
 const THREE = require('../libs/three.js')
 const { loadCanvasImage } = require('./canvas-image.js')
 
+function createFruitBump() {
+  const size = 64, data = new Uint8Array(size * size * 4)
+  for (let y=0;y<size;y++) for(let x=0;x<size;x++) {
+    const noise = ((Math.imul(x+11,374761393)^Math.imul(y+7,668265263))>>>0)%21-10
+    const grain = Math.round(2*Math.sin(x*.45+y*.24))
+    const value = 127+noise+grain
+    data.set([value,value,value,255],4*(y*size+x))
+  }
+  const texture = new THREE.DataTexture(data,size,size,THREE.RGBAFormat)
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  texture.colorSpace=THREE.NoColorSpace
+  texture.needsUpdate=true
+  return texture
+}
+const fruitBump = createFruitBump()
+
 const FRUIT = {
   strawberry: {
     cell: 0, size: 0.041, depth: 0.008, color: 0xc13b27,
@@ -25,7 +41,7 @@ async function loadFruitAtlas(page) {
 }
 
 function fruitMaterial(color, roughness = .48) {
-  return new THREE.MeshStandardMaterial({ color, roughness })
+  return new THREE.MeshStandardMaterial({ color, roughness, bumpMap:fruitBump, bumpScale:.00012 })
 }
 
 function strawberry(atlas) {
@@ -61,7 +77,8 @@ function strawberry(atlas) {
     uv.setXY(i, (pos.getX(i) / size + .5) / 2, (pos.getY(i) / size + 1.5) / 2)
   }
   group.add(new THREE.Mesh(face, new THREE.MeshStandardMaterial({
-    color: atlas ? 0xffffff : 0xf27d69, map: atlas || null, roughness: .52
+    color: atlas ? 0xffffff : 0xf27d69, map: atlas || null, roughness: .52,
+    bumpMap:fruitBump,bumpScale:.0001
   })))
 
   const seedGeometry = new THREE.SphereGeometry(1, 6, 4)
@@ -82,7 +99,7 @@ function strawberry(atlas) {
 
 function mango() {
   const shape = new THREE.Shape()
-  const half = .011, radius = .003
+  const half = .011, radius = .0042
   shape.moveTo(-half + radius, -half)
   shape.lineTo(half - radius, -half)
   shape.quadraticCurveTo(half, -half, half, -half + radius)
@@ -93,7 +110,7 @@ function mango() {
   shape.lineTo(-half, -half + radius)
   shape.quadraticCurveTo(-half, -half, -half + radius, -half)
   const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: .015, steps: 1, bevelEnabled: true, bevelSize: .0012, bevelThickness: .0012, bevelSegments: 3
+    depth: .015, steps: 1, bevelEnabled: true, bevelSize: .002, bevelThickness: .0018, bevelSegments: 4
   })
   geometry.rotateX(-Math.PI / 2)
   const colors = []
@@ -104,7 +121,7 @@ function mango() {
     colors.push(color.r, color.g, color.b)
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 }))
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, bumpMap:fruitBump, bumpScale:.00016 }))
 }
 
 function blueberry() {
@@ -139,34 +156,51 @@ function blueberry() {
 }
 
 function chocolate() {
-  // One portion is a pinch of knife shavings. Batch the individual shards in one mesh.
-  const positions = [], colors = []
-  const palette = [0x45271f, 0x613a2d, 0x754534, 0x503028].map(hex => new THREE.Color(hex))
-  for (let i = 0; i < 17; i++) {
-    const angle = i * 2.39996, reach = .013 * Math.sqrt(i / 17)
-    const x = Math.cos(angle) * reach, z = Math.sin(angle) * reach
-    const length = .0021 + .0015 * (1 + Math.sin(i * 1.7))
-    const width = .0011 + .0005 * (1 + Math.cos(i * 2.3))
-    const yaw = i * 1.17, y = .0003 + .0028 * (1 - reach / .013)
-    const corners = [[-length, -width], [length * .8, -width * .65], [length, width * .35], [-length * .44, width]]
-    const base = corners.map(([u,v]) => [x + u * Math.cos(yaw) - v * Math.sin(yaw), y, z + u * Math.sin(yaw) + v * Math.cos(yaw)])
-    const top = base.map(([bx,by,bz], j) => [bx + .0003, by + .0012 + j * .00035, bz])
-    const vertex = (point, color) => { positions.push(...point); colors.push(color.r, color.g, color.b) }
-    const face = (a,b,c,color) => { vertex(a,color); vertex(b,color); vertex(c,color) }
-    const tint = palette[i % palette.length]
-    face(top[0], top[2], top[1], tint)
-    face(top[0], top[3], top[2], tint)
-    for (let j = 0; j < 4; j++) {
-      const n = (j + 1) % 4
-      face(base[j], top[n], top[j], tint)
-      face(base[j], base[n], top[n], tint)
+  // One pinch is a single draw call containing curled, thin knife shavings.
+  const positions=[],colors=[],indices=[]
+  const palette=[0x573325,0x704433,0x875840,0x98684c].map(hex=>new THREE.Color(hex))
+  for(let i=0;i<18;i++){
+    const angle=i*2.39996,reach=.0125*Math.sqrt(i/18)
+    const cx=Math.cos(angle)*reach,cz=Math.sin(angle)*reach,yaw=i*1.17
+    const length=.0042+.0022*(.5+.5*Math.sin(i*1.71))
+    const width=.0012+.0008*(.5+.5*Math.cos(i*2.17))
+    const tint=palette[i%palette.length],top=[]
+    for(let step=0;step<=4;step++){
+      const t=step/4,along=(t-.5)*length
+      const taper=.22+.78*Math.pow(Math.sin(Math.PI*t),.55)
+      const curl=.0017*Math.sin(Math.PI*t)+.00035*Math.sin(t*Math.PI*2+i*.7)
+      for(const side of [-1,1]){
+        const across=side*width*.5*taper
+        const arch=.00042*(1-Math.pow(across/(width*.5),2))
+        const x=cx+along*Math.cos(yaw)-across*Math.sin(yaw)
+        const z=cz+along*Math.sin(yaw)+across*Math.cos(yaw)
+        top.push([x,.0003+curl+arch,z])
+      }
     }
+    const topBase=positions.length/3,bottomBase=topBase+top.length
+    for(const point of top.concat(top.map(([x,y,z])=>[x,y-.00045,z]))) {
+      positions.push(...point);colors.push(tint.r,tint.g,tint.b)
+    }
+    for(let step=0;step<4;step++){
+      const a=topBase+step*2,b=a+2
+      indices.push(a,b,a+1,a+1,b,b+1)
+      const c=bottomBase+step*2,d=c+2
+      indices.push(c,c+1,d,c+1,d+1,d)
+      const left=topBase+step*2,leftNext=left+2,leftBottom=bottomBase+step*2,leftNextBottom=leftBottom+2
+      const right=left+1,rightNext=leftNext+1,rightBottom=leftBottom+1,rightNextBottom=leftNextBottom+1
+      indices.push(left,leftBottom,leftNext,leftNext,leftBottom,leftNextBottom)
+      indices.push(right,rightNext,rightBottom,rightNext,rightNextBottom,rightBottom)
+    }
+    indices.push(topBase,bottomBase,topBase+1,topBase+1,bottomBase,bottomBase+1)
+    const end=topBase+8,endBottom=bottomBase+8
+    indices.push(end,end+1,endBottom,end+1,endBottom+1,endBottom)
   }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  const geometry=new THREE.BufferGeometry()
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+  geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .54, side: THREE.DoubleSide }))
+  return new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.46,metalness:0,side:THREE.DoubleSide}))
 }
 
 function fruitSlice(type) {
@@ -199,6 +233,25 @@ function fruitSlice(type) {
 }
 
 function softChunk(type) {
+  if(type==='pudding'){
+    const group=new THREE.Group()
+    const profile=[
+      new THREE.Vector2(0,0),new THREE.Vector2(.009,0),new THREE.Vector2(.011,.0015),
+      new THREE.Vector2(.012,.004),new THREE.Vector2(.012,.012),
+      new THREE.Vector2(.011,.0145),new THREE.Vector2(.0098,.016),new THREE.Vector2(0,.016)
+    ]
+    const custard=new THREE.Mesh(new THREE.LatheGeometry(profile,40),new THREE.MeshStandardMaterial({
+      color:0xf4d58e,roughness:.36,metalness:0,bumpMap:fruitBump,bumpScale:.00008
+    }))
+    group.add(custard)
+    const glaze=new THREE.Mesh(new THREE.CircleGeometry(.009,32),new THREE.MeshStandardMaterial({
+      color:0xb96b2c,roughness:.32,metalness:0,bumpMap:fruitBump,bumpScale:.00004
+    }))
+    glaze.rotation.x=-Math.PI/2
+    glaze.position.y=.0161
+    group.add(glaze)
+    return group
+  }
   const model = mango()
   model.geometry.deleteAttribute('color')
   model.material.vertexColors = false
@@ -212,12 +265,28 @@ function softChunk(type) {
     group.add(skin)
     return group
   }
+  if (type === 'pineapple') {
+    const group = new THREE.Group()
+    group.add(model)
+    for (let i = -2; i <= 2; i++) {
+      const z = i * .0025
+      const points = []
+      for (let step = 0; step <= 6; step++) {
+        const t = step / 6
+        points.push(new THREE.Vector3(-.008 + t * .016, .0169, z + (i % 2 ? -.0002 : .0002) * Math.sin(t * Math.PI)))
+      }
+      const curve = new THREE.CatmullRomCurve3(points)
+      const fiber = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, .00032, 5, false), fruitMaterial(i % 2 ? 0xc98c2f : 0xe7b94b, .72))
+      group.add(fiber)
+    }
+    return group
+  }
   return model
 }
 
 function cookie() {
   const group = new THREE.Group()
-  const geometry = new THREE.CylinderGeometry(.013, .013, .003, 8)
+  const geometry = new THREE.CylinderGeometry(.013, .013, .003, 24)
   const dark = fruitMaterial(0x382b26, .95)
   for (const y of [-.003, .003]) {
     const disc = new THREE.Mesh(geometry, dark)
@@ -251,8 +320,18 @@ function createFruitModel(type, atlas, filling = false) {
   } else if (type === 'chocolate') {
     model = chocolate()
   } else if (type === 'jam') {
-    model = new THREE.Mesh(new THREE.SphereGeometry(.017, 20, 12), fruitMaterial(0xa92f43, .24))
-    model.scale.set(1, .25, .82)
+    model = new THREE.Group()
+    const body = new THREE.Mesh(new THREE.SphereGeometry(.017, 28, 16), fruitMaterial(0xa92f43, .38))
+    body.scale.set(1,.25,.82)
+    model.add(body)
+    for(let i=0;i<13;i++) {
+      const angle=i*2.39996, radius=.003+.009*Math.sqrt(i/13)
+      const x=Math.cos(angle)*radius, z=Math.sin(angle)*radius*.82
+      const surfaceY=.00425*Math.sqrt(Math.max(.12,1-(x/.017)**2-(z/.01394)**2))
+      const pulp=new THREE.Mesh(new THREE.SphereGeometry(.00062,8,6),fruitMaterial(i%3?0xd45656:0xe7796d,.62))
+      pulp.position.set(x,surfaceY+.00015,z)
+      model.add(pulp)
+    }
   } else if (type === 'kiwi' || type === 'banana') {
     model = fruitSlice(type)
   } else if (['peach', 'pineapple', 'pudding'].includes(type)) {

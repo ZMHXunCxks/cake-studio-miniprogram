@@ -66,7 +66,7 @@ module.exports = {
     const tc = topCanvas.getContext('2d')
     tc.fillStyle = '#ffffff'
     tc.fillRect(0, 0, 256, 256)
-    tc.strokeStyle = '#dcdcdc'
+    tc.strokeStyle = '#eadfcf'
     tc.lineWidth = 5
     for (let r = 12; r < 190; r += 16) {
       tc.beginPath()
@@ -74,6 +74,7 @@ module.exports = {
       tc.stroke()
     }
     const topTex = new THREE.CanvasTexture(topCanvas)
+    topTex.colorSpace = THREE.SRGBColorSpace
 
     // 侧面条纹：沿圆周一圈圈的横纹，像裱花袋绕蛋糕挤出来的
     const sideCanvas = canvases[5]
@@ -82,9 +83,10 @@ module.exports = {
     const sc = sideCanvas.getContext('2d')
     sc.fillStyle = '#ffffff'
     sc.fillRect(0, 0, 512, 256)
-    sc.fillStyle = '#dcdcdc'
+    sc.fillStyle = '#eadfcf'
     for (let y = 0; y < 256; y += 22) sc.fillRect(0, y, 512, 6)
     const sideTex = new THREE.CanvasTexture(sideCanvas)
+    sideTex.colorSpace = THREE.SRGBColorSpace
 
     this.fillings.forEach((f) => {
       f.ridge.material.map = topTex

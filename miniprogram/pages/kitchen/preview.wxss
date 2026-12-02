@@ -1,3 +1,4 @@
+@import "../../styles/bakery-theme.wxss";
 .preview-page{position:fixed;inset:0;display:flex;flex-direction:column;background:#faf7ed;color:#394b3d;overflow:hidden}
 .preview-head{padding:20rpx 26rpx 14rpx}.title{font-size:32rpx;font-weight:700}.caption{font-size:22rpx;color:#81705a;line-height:1.5;margin-top:8rpx}
 .preview-canvas{display:block;width:100%;height:0;min-height:140px;flex:1;background:#d4c2a3}.preview-tools{display:flex;gap:12rpx;padding:12rpx 24rpx;background:#eee8d9;font-size:23rpx}.preview-tools>view{flex:1;text-align:center;padding:10rpx;border-radius:10rpx;background:#fffdf6}

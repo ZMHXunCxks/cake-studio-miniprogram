@@ -5,6 +5,7 @@
 - 这是一个自用的微信小程序项目「蛋糕体验坊」，包含 3D 蛋糕制作、厨房布置和商城。
 - 项目根目录是本文件所在目录；微信小程序代码根目录为 `miniprogram/`，`project.config.json` 中的 `miniprogramRoot` 也是 `miniprogram/`。
 - 主要代码位置：`miniprogram/pages/home/`、`miniprogram/pages/kitchen/`、`miniprogram/pages/shop/`；通用业务和存档逻辑在 `miniprogram/core/`。
+- 厨房、商城与试摆共用视觉样式位于 `miniprogram/styles/bakery-theme.wxss`，按需从各页 WXSS 导入。
 - 使用原生微信小程序。JavaScript（交互逻辑）、WXML（页面结构）、WXSS（样式）负责界面，厨房使用 WebGL（硬件加速绘图）和 Three.js r160（三维图形库）。首页和商城在主包，厨房和试摆共用 `pages/kitchen` 分包。
 - `build/` 放本地验证脚本和依赖。页面显示的版本取自 `miniprogram/app.js` 的 `globalData.version`。工作区的 `cake-studio` 指向本项目，`cake-studio-review` 是历史快照。
 - 重要项目说明见 `PROJECT_STATE.md`；运行和手动验收步骤见 `docs/运行与验收指南.md`；版本说明见 `docs/版本与回退.md`。开始相关工作前先读这些文档中与任务有关的部分。

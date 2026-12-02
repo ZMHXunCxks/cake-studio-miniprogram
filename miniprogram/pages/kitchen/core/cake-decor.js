@@ -1,5 +1,20 @@
 const THREE = require('../libs/three.js')
 
+function createSugarBump() {
+  const size=64,data=new Uint8Array(size*size*4)
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const grain=((Math.imul(x+23,1103515245)^Math.imul(y+17,12345))>>>0)%19-9
+    const value=127+grain+Math.round(2*Math.sin(x*.31+y*.27))
+    data.set([value,value,value,255],4*(y*size+x))
+  }
+  const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat)
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
+  texture.colorSpace=THREE.NoColorSpace
+  texture.needsUpdate=true
+  return texture
+}
+const sugarBump=createSugarBump()
+
 function heartShape(size) {
   const shape = new THREE.Shape()
   shape.moveTo(0, -.48 * size)
@@ -12,11 +27,11 @@ function createDecorationModel(type, labelTexture) {
   const group = new THREE.Group()
   const materials = {}
   const material = color => {
-    if (!materials[color]) materials[color] = new THREE.MeshStandardMaterial({ color, roughness: .65 })
+    if (!materials[color]) materials[color] = new THREE.MeshStandardMaterial({ color, roughness: .56, metalness: 0, bumpMap:sugarBump, bumpScale:.0001 })
     return materials[color]
   }
   function sphere(color, position, scale) {
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), material(color))
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), material(color))
     mesh.position.set(...position)
     mesh.scale.set(...scale)
     group.add(mesh)

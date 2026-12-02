@@ -1,0 +1,83 @@
+/* Shared bakery palette for kitchen, shop and product preview. */
+.shop.shop,.stage.stage,.preview-page.preview-page{background:#2b1d16;color:#fff1db}
+.shop.shop{background:#2b1d16}
+.shop .shop-bg{position:absolute;inset:0;width:100%;height:100%;opacity:.48;pointer-events:none;z-index:0}
+.shop .shop-head,.shop .tabs,.shop .shop-hint,.shop .shop-list{position:relative;z-index:1}
+.shop .shop-title,.stage .brand,.stage .panel-title,.preview-page .title{color:#fff1db}
+.shop .shop-coins,.stage .ticket-price,.stage .result-reward,.preview-page .product-name text{color:#edc47c}
+.shop .tabs{padding:6rpx;background:rgba(22,17,14,.48);border:1rpx solid rgba(245,224,188,.15);border-radius:16rpx}
+.shop .tab{background:#34271f;color:#cbc9b5;border-color:rgba(245,224,188,.18)}
+.shop .tab-active{background:#edc47c;color:#302d20;border-color:#edc47c}
+.shop .card{background:rgba(36,43,34,.93);border-color:rgba(245,224,188,.25);box-shadow:0 5rpx 14rpx rgba(12,8,6,.2)}
+.shop .product-image,.shop .decor-thumb{background:#82705b}
+.shop .card-name{color:#fff1db}
+.shop .card-desc,.shop .shop-hint{color:#cbc9b5}
+.shop .card-sub,.shop .owned-tag{color:#c4d0a4}
+.shop .buy-btn{background:#edc47c;color:#302d20}
+.shop .buy-disabled{background:#4d4539;color:#aaa08e}
+.shop .buy-btn.owned{background:#394432;color:#e1e9ce;border-color:#71815e}
+.shop .try-btn{background:#302a23;color:#f3dfb9;border-color:rgba(245,224,188,.35)}
+.shop .shop-empty{color:#cbc9b5}
+
+.stage.stage{font-family:-apple-system,"PingFang SC",sans-serif}
+.stage .hud-top,.stage .view-panel,.stage .steps,.stage .op-panel{background:rgba(36,43,34,.96);color:#fff1db}
+.stage .hud-top{border-bottom:1rpx solid rgba(245,224,188,.2)}
+.stage .hud-item,.stage .hud-btn-ghost,.stage .view-choice{background:#382b22;color:#f3e6d2;border:1rpx solid rgba(245,224,188,.18)}
+.stage .hud-item.hud-selected,.stage .view-choice.selected{background:#edc47c;color:#302d20;border-color:#edc47c}
+.stage .view-choice.return{background:#44352a;color:#e4cda8}
+.stage .step{color:#aaa08e;border-color:#625548}
+.stage .step-current{color:#edc47c;border-color:#edc47c}
+.stage .step-done{color:#c4d0a4;border-color:#89966c}
+.stage .order-line,.stage .order-paper{background-color:#f4e7c8;color:#42362f;border-color:#c6a66c}
+.stage .order-line{background-image:repeating-linear-gradient(0deg,transparent 0,transparent 30rpx,rgba(133,112,78,.20) 31rpx,transparent 33rpx)}
+.stage .ticket-label,.stage .ticket-summary,.stage .ticket-bottom,.stage .ticket-more{color:#4c4032}
+.stage .paper-pin{background:radial-gradient(circle at 32% 26%,#e7bd74,#ad713b 56%,#694024 91%)}
+.stage .gl,.stage .canvas-viewport{background:#3a291f}
+.stage .hud-tip{background:#382c23;color:#ded0b8}
+.stage .prep-tag{color:#edc47c}
+.stage .panel-title{color:#fff1db}
+.stage .op-btn,.stage .mini-btn,.stage .color-item,.stage .decor-option{background:#342b23;color:#f2e4ce;border-color:rgba(245,224,188,.27)}
+.stage .op-main,.stage .mini-btn.primary{background:#edc47c;color:#302d20;border-color:#edc47c}
+.stage .op-active,.stage .color-active{background:#54432d!important;color:#ffdc94!important;border-color:#edc47c!important}
+.stage .op-done{background:#394432;color:#e1e9ce}
+.stage .op-disabled,.stage .buy-material{background:#40372d;color:#e4cda8;border-color:#8f7049}
+.stage .op-sub,.stage .op-note,.stage .target,.stage .fb,.stage .speed-row,.stage .palette-label,.stage .palette-hint,.stage .ticket-shopping{color:#cbc3b1}
+.stage .scale-read,.stage .result-score,.stage .result-stars{color:#edc47c}
+.stage .fb-bad,.stage .defoam,.stage .material-note,.stage .score-reason.deducted{color:#eea18a}
+.stage .fb-ok,.stage .level-up{color:#c4d0a4}
+.stage .fb-warn{color:#edc47c}
+.stage .track{background:#51483c}
+.stage .fill{background:#c4d0a4}
+.stage .wish-input{background:#302820;color:#fff1db;border-color:#927653}
+.stage .wish-placeholder{color:#b3a58f}
+.stage .color-swatch{border-color:#c2ad8c}
+.stage .starter-bonus{background:#463b27;color:#f4d99f;border-color:#b18a46}
+.stage .score-details,.stage .deduction-summary{background:#302a23;color:#f2e4ce}
+.stage .score-detail{border-color:#55483a}
+.stage .score-detail-head{color:#f2e4ce}
+.stage .score-reason,.stage .reward-reason{color:#c9bdab}
+.stage .sheet-mask{background:rgba(11,8,6,.72)}
+.stage .detail-sheet,.stage .purchase-prompt,.stage .phase-bridge{background:#243126;color:#fff1db}
+.stage .sheet-heading,.stage .purchase-title,.stage .bridge-title{color:#fff1db}
+.stage .sheet-close,.stage .purchase-price,.stage .bridge-from{color:#cbc9b5}
+.stage .detail-sheet.order-paper{background:#f4e7c8;color:#42362f;border-color:#c6a66c}
+.stage .detail-sheet.order-paper .sheet-heading{color:#433b30}
+.stage .detail-sheet.order-paper .sheet-close{color:#574737}
+.stage .detail-sheet.order-paper .order-detail-title{color:#844b38}
+.stage .detail-sheet.order-paper .order-detail-row>text,.stage .detail-sheet.order-paper .order-detail-note{color:#786a56}
+.stage .detail-sheet.order-paper .paper-total,.stage .detail-sheet.order-paper .paper-shop{color:#614c37}
+.stage .order-detail-title{background:transparent;color:#844b38}
+.stage .order-detail-row>text,.stage .order-detail-note{color:#786a56}
+.stage .phase-bridge{background:#243126}
+.stage .bridge-track{background:#51483c}.stage .bridge-track>view{background:#edc47c}
+
+.preview-page.preview-page{background:#2b1d16}
+.preview-page .preview-head,.preview-page .preview-controls{background:rgba(36,43,34,.97);color:#fff1db}
+.preview-page .caption{color:#cbc9b5}
+.preview-page .preview-viewport,.preview-page .preview-canvas{background:#3a291f}
+.preview-page .preview-tools{background:#30271f;color:#fff1db}
+.preview-page .preview-tools>view,.preview-page .choice,.preview-page .chip{background:#3b3026;color:#f2e4ce;border-color:rgba(245,224,188,.25)}
+.preview-page .preview-views>view.active,.preview-page .modes>view.active,.preview-page .chip.active,.preview-page .choice.active{background:#edc47c!important;color:#302d20!important;border-color:#edc47c!important}
+.preview-page .back-button{background:#edc47c;color:#302d20}
+.preview-page .preview-loading{background:#243126;color:#fff1db;border:1rpx solid rgba(245,224,188,.3)}
+.preview-page .swatch{border-color:#d2bb91}

@@ -34,21 +34,21 @@ function createRosette() {
     pos.setZ(i, z * swirl)
   }
   geo.computeVertexNormals()
-  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.55 }))
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: 0.48, metalness: 0 }))
 }
 
 function createCandle() {
   const group = new THREE.Group()
-  const colors = [0xf2b705, 0xe07a3f, 0x7fa8d0, 0xf0a0b0]
+  const colors = [0xe8c47c, 0xc77857, 0x879ca2, 0xd8a1a5]
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.003, 0.003, 0.045, 10),
-    new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.4 })
+    new THREE.CylinderGeometry(0.0028, 0.0032, 0.045, 16),
+    new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.58, metalness: 0 })
   )
   body.position.y = 0.0225
   group.add(body)
   const flame = new THREE.Mesh(
     new THREE.SphereGeometry(0.004, 10, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffc24a })
+    new THREE.MeshStandardMaterial({ color: 0xffc76e, emissive: 0xf08a2a, emissiveIntensity: 0.55, roughness: 0.42 })
   )
   flame.scale.set(1, 1.5, 1)
   flame.position.y = 0.05

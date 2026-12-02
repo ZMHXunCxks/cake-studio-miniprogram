@@ -14,14 +14,18 @@ function texture(sample, size = 128) {
   return t
 }
 function createAssetKit(scene) {
-  const wood=texture((x,y)=>{const a=7*Math.sin(y*.38+Math.sin(x*.07)*1.5)+3*Math.sin(y*2.7+x*.09);return [231+a,216+a,191+a,255]})
-  const cloth=texture((x,y)=>{const thread=3*Math.sin(x*Math.PI/2)+3*Math.sin(y*Math.PI/2),hem=(x%64<3?15:0);return [242+thread-hem,242+thread-hem,231+thread-hem,255]})
+  const wood=texture((x,y)=>{const grain=5*Math.sin(y*.38+Math.sin(x*.07)*1.5)+2*Math.sin(y*2.7+x*.09),fleck=1.4*Math.sin(x*.31+y*.17);return [139+grain+fleck,84+grain*.72+fleck,49+grain*.48,255]})
+  const cloth=texture((x,y)=>{const thread=1.1*Math.sin(x*Math.PI/2)+1.1*Math.sin(y*Math.PI/2);return [232+thread,222+thread,203+thread,255]})
   const crumb=texture((x,y)=>{const h=((Math.imul(x+17,73856093)^Math.imul(y+7,19349663))>>>0)%1000;const v=h<90?155+h/8:235+h/70;return [v,v*.985,v*.96,255]})
+  const woodBump=wood.clone(),clothBump=cloth.clone(),crumbBump=crumb.clone()
+  for(const map of [woodBump,clothBump,crumbBump])map.colorSpace=THREE.NoColorSpace
   const staticGroups=new Set(['bowl_a','bowl_b','milk_shell','oil_shell','flour_shell','shelf','table','cloth','cabinet','cake_slice','scale','spatula','serrated','whisk','fold_spatula','turntable_model','pan_model','whole_sponge','egg_tray','art_frame'])
-  const kit={scene,textures:[wood,cloth,crumb],create(name){
+  const kit={scene,textures:[wood,woodBump,cloth,clothBump,crumb,crumbBump],create(name){
     const source=scene.getObjectByName(name)
     if(!source)throw new Error('模型缺少部件：'+name)
     const root=source.clone(true)
+    // Keep the cream cloth as a central cutting runner, exposing the walnut tabletop around it.
+    if(name==='cloth')root.scale.set(.50,1,.78)
     root.traverse(o=>{
       if(!o.isMesh)return
       o.geometry=o.geometry.clone();o.material=o.material.clone()
@@ -53,13 +57,17 @@ function createAssetKit(scene) {
         o.geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2))
       }
       const mat=o.material
-      if(/oak/.test(mat.name)){mat.map=wood;mat.bumpMap=wood;mat.bumpScale=.0007}
-      if(mat.name==='sage_wood'){mat.bumpMap=wood;mat.bumpScale=.0002}
+      if(mat.name==='ivory_glaze'){mat.color.setHex(0xfff0d8);mat.metalness=0;mat.roughness=.30}
+      if(mat.name==='sage_enamel'){mat.color.setHex(0xf2e3c8);mat.metalness=0;mat.roughness=.34}
+      if(mat.name==='sage_wood'){mat.color.setHex(0x8b5737);mat.metalness=0;mat.roughness=.62;mat.bumpMap=woodBump;mat.bumpScale=.00022}
+      if(mat.name==='painted_ivory'){mat.color.setHex(0xe7d7bb);mat.metalness=0;mat.roughness=.68}
+      if(mat.name==='cake_surface'){mat.roughness=.82;mat.metalness=0}
+      if(/oak/.test(mat.name)){mat.map=wood;mat.color.setHex(mat.name==='oak_edge'?0xcab59b:0xffffff);mat.bumpMap=woodBump;mat.bumpScale=.0007}
       if(mat.name==='ivory_linen'){
-        mat.map=cloth;mat.bumpMap=cloth;mat.bumpScale=.0005;mat.side=THREE.DoubleSide
+        mat.map=cloth;mat.bumpMap=clothBump;mat.bumpScale=.00018;mat.side=THREE.DoubleSide
         if(name==='cloth'){mat.polygonOffset=true;mat.polygonOffsetFactor=-1;mat.polygonOffsetUnits=-1}
       }
-      if(mat.name==='cake_surface'){mat.map=crumb;mat.bumpMap=crumb;mat.bumpScale=.00055}
+      if(mat.name==='cake_surface'){mat.map=crumb;mat.bumpMap=crumbBump;mat.bumpScale=.00045}
       if(mat.transparent){mat.depthWrite=false;mat.side=THREE.DoubleSide}
       if(/linen|sage_wood|leaf_|painted_ivory/.test(mat.name))mat.side=THREE.DoubleSide
       if(/tool_steel|brushed_metal|warm_copper/.test(mat.name)){mat.metalness=.30;mat.roughness=.34}
@@ -100,7 +108,7 @@ function createAssetKit(scene) {
     // stirring tool a full wire cage and a shaped wooden grip.
     for(const child of ctx.whisk.children.slice())remove(child)
     const wood=new THREE.MeshStandardMaterial({color:0x8c5937,roughness:.72})
-    if(this.toolWood){wood.color.setHex(0xffffff);wood.map=this.toolWood;wood.bumpMap=this.toolWood;wood.bumpScale=.00022}
+    if(this.toolWood){wood.color.setHex(0xffffff);wood.map=this.toolWood;wood.bumpMap=this.toolWoodBump || null;wood.bumpScale=.00022}
     const steel=new THREE.MeshStandardMaterial({color:0xc3c8c4,metalness:.75,roughness:.26})
     const whiskGrip=new THREE.Mesh(new THREE.CylinderGeometry(.009,.012,.084,16),wood)
     whiskGrip.position.y=.107
@@ -179,7 +187,11 @@ function createAssetKit(scene) {
     ctx.cakeCrustTexture=this.cakeCrust || null
     const bakedMap=ctx.cakeCrustTexture || ctx.cakeFallbackMap
     ctx.spongeMat.map=ctx.sponge.material.map=bakedMap
+    ctx.spongeMat.bumpMap=ctx.sponge.material.bumpMap=this.cakeCrustBump || null
+    ctx.spongeMat.bumpScale=ctx.sponge.material.bumpScale=.00025
     cutSurface.map=remainderCut.map=this.cakeCrumb || ctx.cakeFallbackMap
+    cutSurface.bumpMap=remainderCut.bumpMap=this.cakeCrumbBump || crumbBump
+    cutSurface.bumpScale=remainderCut.bumpScale=.00035
     cutSurface.vertexColors=false
     cutSurface.side=THREE.DoubleSide
     cutSurface.color.setHex(0xffffff)
@@ -206,6 +218,9 @@ async function loadKitchenAssets(page) {
       canvas.getContext('2d').drawImage(image,0,0,256,256)
       kit[name]=new THREE.CanvasTexture(canvas)
       kit[name].colorSpace=THREE.SRGBColorSpace
+      kit[name+'Bump']=kit[name].clone()
+      kit[name+'Bump'].colorSpace=THREE.NoColorSpace
+      kit.textures.push(kit[name+'Bump'])
       kit[name].generateMipmaps=false
       kit[name].minFilter=THREE.LinearFilter
       kit.textures.push(kit[name])
@@ -220,9 +235,11 @@ async function loadKitchenAssets(page) {
     canvas.getContext('2d').drawImage(image,0,0,256,256)
     kit.toolWood=new THREE.CanvasTexture(canvas)
     kit.toolWood.colorSpace=THREE.SRGBColorSpace
+    kit.toolWoodBump=kit.toolWood.clone()
+    kit.toolWoodBump.colorSpace=THREE.NoColorSpace
     kit.toolWood.generateMipmaps=false
     kit.toolWood.minFilter=THREE.LinearFilter
-    kit.textures.push(kit.toolWood)
+    kit.textures.push(kit.toolWood,kit.toolWoodBump)
   } catch(error) {
     console.warn('工具木纹贴图加载失败，使用原有材质',error.message)
   }

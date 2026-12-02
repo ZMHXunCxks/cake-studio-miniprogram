@@ -1,3 +1,4 @@
+@import "../../styles/bakery-theme.wxss";
 .shop {position:fixed;inset:0;height:100%;padding:20rpx 22rpx calc(14rpx + env(safe-area-inset-bottom));box-sizing:border-box;background:#f7f3e9;display:flex;flex-direction:column;color:#394b3d}
 .shop-head {display:flex;justify-content:space-between;align-items:center;margin:8rpx 6rpx 24rpx}
 .shop-title {font:700 38rpx Georgia,"Songti SC",serif}
