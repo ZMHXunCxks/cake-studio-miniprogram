@@ -5,6 +5,7 @@ const { contactShadows } = require('./render-style.js')
 const { mergeGeometries } = require('../libs/gltf-geometry-utils.js')
 const { loadCanvasImage } = require('./canvas-image.js')
 const { cakeGeometry, cakeSliceGeometry } = require('./cake-geometry.js')
+const { buildTurntable, buildDrawerSet, buildPackage, buildEggTray } = require('./runtime-models.js')
 
 function texture(sample, size = 128) {
   const bytes = new Uint8Array(size * size * 4)
@@ -14,18 +15,25 @@ function texture(sample, size = 128) {
   return t
 }
 function createAssetKit(scene) {
-  const wood=texture((x,y)=>{const grain=5*Math.sin(y*.38+Math.sin(x*.07)*1.5)+2*Math.sin(y*2.7+x*.09),fleck=1.4*Math.sin(x*.31+y*.17);return [139+grain+fleck,84+grain*.72+fleck,49+grain*.48,255]})
+  const wood=texture((x,y)=>{const warp=Math.sin(x*.045)*1.9+Math.sin(x*.017+y*.006)*2.2,fine=Math.sin((y+warp)*.55)*3.2+Math.sin((y+warp)*1.35+1.7)*1.4,fleck=Math.sin(x*.21+y*.09)*1.2+Math.sin(x*.53-y*.17)*.8,seam=y%40<2?-10:0,light=Math.max(0,1-Math.hypot((x-38)/70,(y-62)/58));return [158+fine+fleck+light*22+seam,108+fine*.72+fleck+light*20+seam*.7,64+fine*.45+light*16+seam*.4,255]})
   const cloth=texture((x,y)=>{const thread=1.1*Math.sin(x*Math.PI/2)+1.1*Math.sin(y*Math.PI/2);return [232+thread,222+thread,203+thread,255]})
   const crumb=texture((x,y)=>{const h=((Math.imul(x+17,73856093)^Math.imul(y+7,19349663))>>>0)%1000;const v=h<90?155+h/8:235+h/70;return [v,v*.985,v*.96,255]})
+  const ovenGlow=texture((x,y)=>{const u=x/127,v=y/127;const core=Math.max(0,1-Math.hypot((u-.5)*1.55,(v-.55)*1.2));const val=.34+.66*core;return [255*val,244*val,232*val,255]})
   const woodBump=wood.clone(),clothBump=cloth.clone(),crumbBump=crumb.clone()
   for(const map of [woodBump,clothBump,crumbBump])map.colorSpace=THREE.NoColorSpace
   const staticGroups=new Set(['bowl_a','bowl_b','milk_shell','oil_shell','flour_shell','shelf','table','cloth','cabinet','cake_slice','scale','spatula','serrated','whisk','fold_spatula','turntable_model','pan_model','whole_sponge','egg_tray','art_frame'])
-  const kit={scene,textures:[wood,woodBump,cloth,clothBump,crumb,crumbBump],create(name){
+  const kit={scene,textures:[wood,woodBump,cloth,clothBump,crumb,crumbBump,ovenGlow],create(name){
     const source=scene.getObjectByName(name)
     if(!source)throw new Error('模型缺少部件：'+name)
     const root=source.clone(true)
     // Keep the cream cloth as a central cutting runner, exposing the walnut tabletop around it.
-    if(name==='cloth')root.scale.set(.50,1,.78)
+    if(name==='cloth')root.scale.set(.34,1,.62)
+    // 移除 GLB 自带的旧抽屉把手（改用参考图的铜色杯形拉手）
+    if(name==='table'){
+      const stale=[]
+      root.traverse(o=>{if(/^drawer_handle/.test(o.name))stale.push(o)})
+      for(const o of stale)o.removeFromParent()
+    }
     root.traverse(o=>{
       if(!o.isMesh)return
       o.geometry=o.geometry.clone();o.material=o.material.clone()
@@ -57,12 +65,15 @@ function createAssetKit(scene) {
         o.geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2))
       }
       const mat=o.material
-      if(mat.name==='ivory_glaze'){mat.color.setHex(0xfff0d8);mat.metalness=0;mat.roughness=.30}
-      if(mat.name==='sage_enamel'){mat.color.setHex(0xf2e3c8);mat.metalness=0;mat.roughness=.34}
-      if(mat.name==='sage_wood'){mat.color.setHex(0x8b5737);mat.metalness=0;mat.roughness=.62;mat.bumpMap=woodBump;mat.bumpScale=.00022}
-      if(mat.name==='painted_ivory'){mat.color.setHex(0xe7d7bb);mat.metalness=0;mat.roughness=.68}
+      if(mat.isMeshStandardMaterial)mat.envMapIntensity=.55
+      if(mat.name==='ivory_glaze'){mat.color.setHex(0xfff0d8);mat.metalness=0;mat.roughness=.42;mat.envMapIntensity=.45}
+      if(mat.name==='sage_enamel'){mat.color.setHex(0xf2e3c8);mat.metalness=0;mat.roughness=.46;mat.envMapIntensity=.42}
+      if(mat.name==='sage_wood'){mat.color.setHex(0x8b5737);mat.metalness=0;mat.roughness=.66;mat.bumpMap=woodBump;mat.bumpScale=.00022;mat.envMapIntensity=.30}
+      if(mat.name==='painted_ivory'){mat.color.setHex(0xe7d7bb);mat.metalness=0;mat.roughness=.74;mat.envMapIntensity=.40}
       if(mat.name==='cake_surface'){mat.roughness=.82;mat.metalness=0}
-      if(/oak/.test(mat.name)){mat.map=wood;mat.color.setHex(mat.name==='oak_edge'?0xcab59b:0xffffff);mat.bumpMap=woodBump;mat.bumpScale=.0007}
+      if(/oak/.test(mat.name)){mat.map=wood;mat.color.setHex(mat.name==='oak_edge'?0xcab59b:0xffffff);mat.bumpMap=woodBump;mat.bumpScale=.0007;mat.roughness=.78;mat.envMapIntensity=.30}
+      if(mat.name==='warm_copper'){mat.metalness=.55;mat.roughness=.38;mat.envMapIntensity=.45}
+      if(mat.name==='oven_interior'){mat.color.setHex(0x5b3420);mat.roughness=.88;mat.metalness=0;mat.emissive.setHex(0x3a1a0c);mat.emissiveIntensity=.45;mat.envMapIntensity=.20}
       if(mat.name==='ivory_linen'){
         mat.map=cloth;mat.bumpMap=clothBump;mat.bumpScale=.00018;mat.side=THREE.DoubleSide
         if(name==='cloth'){mat.polygonOffset=true;mat.polygonOffsetFactor=-1;mat.polygonOffsetUnits=-1}
@@ -71,7 +82,8 @@ function createAssetKit(scene) {
       if(mat.transparent){mat.depthWrite=false;mat.side=THREE.DoubleSide}
       if(/linen|sage_wood|leaf_|painted_ivory/.test(mat.name))mat.side=THREE.DoubleSide
       if(/tool_steel|brushed_metal|warm_copper/.test(mat.name)){mat.metalness=.30;mat.roughness=.34}
-      if(mat.name==='oven_glow'||mat.name==='oven_lamp'){o.material=new THREE.MeshBasicMaterial({color:mat.color});mat.dispose()}
+      if(mat.name==='oven_glow'){o.material=new THREE.MeshBasicMaterial({color:mat.color,map:ovenGlow,toneMapped:false,side:THREE.DoubleSide});mat.dispose()}
+      if(mat.name==='oven_lamp'){o.material=new THREE.MeshBasicMaterial({color:mat.color,toneMapped:false,side:THREE.DoubleSide});mat.dispose()}
       o.updateMatrix();o.matrixAutoUpdate=false
       o.userData.assetModel=name
     })
@@ -93,17 +105,36 @@ function createAssetKit(scene) {
     const remove=o=>{if(o){o.removeFromParent();disposeScene(o)}}
     // Named legacy construction slots; never infer interactive parts from dimensions.
     for(const name of ['legacy-worktop','legacy-table-body','legacy-ingredient-shelf','counter-cloth','legacy-contact-shadow'])remove(ctx.scene.getObjectByName(name))
-    ctx.scene.add(this.create('table'),this.create('cloth'))
+    ctx.scene.add(this.create('table'))
+    // 台面下三组抽屉：参考图的外框 + 木纹内芯 + 铜色杯形拉手
+    ctx.scene.add(buildDrawerSet(this.textures[0]))
     const shelf=this.create('shelf');shelf.position.set(0,1.35,-1.3);ctx.scene.add(shelf)
     for(const [b,name]of[[ctx.bowlA,'bowl_a'],[ctx.bowlB,'bowl_b']]){remove(b.group.children[0]);b.group.add(this.create(name))}
-    for(const name of ['flour','milk','oil']){const group=ctx.ingredients.items[name];remove(group.children[0]);group.add(this.create(name+'_shell'))}
-    const eggs=ctx.ingredients.items.eggs;for(const child of eggs.children.slice())if(!ctx.ingredients.eggMeshes.includes(child))remove(child);eggs.add(this.create('egg_tray'))
+    // 四件原料改用低模 + 贴图重建：删除旧外壳与残留件（封条/蓝带/旧盖），保留液位内柱
+    for(const name of ['flour','milk','oil']){
+      const group=ctx.ingredients.items[name]
+      const keep=ctx.ingredients.contents[name]&&ctx.ingredients.contents[name].mesh
+      for(const child of group.children.slice())if(child!==keep)remove(child)
+      const shell=buildPackage(name)
+      if(shell){group.add(shell);group.userData.cap=shell.userData.cap||null}
+    }
+    const eggs=ctx.ingredients.items.eggs
+    for(const child of eggs.children.slice())if(!ctx.ingredients.eggMeshes.includes(child))remove(child)
+    eggs.add(buildEggTray())
     for(const egg of ctx.ingredients.eggMeshes){egg.material.roughness=.86;egg.material.bumpMap=crumb;egg.material.bumpScale=.00006}
     const replaceChildren=(target,name)=>{for(const child of target.children.slice())remove(child);const root=this.create(name);for(const child of root.children.slice())target.add(child);target.userData.assetModel=name}
     for(const [target,name]of[[ctx.oven.group,'oven'],[ctx.scale,'scale'],[ctx.whisk,'whisk'],[ctx.bag,'piping_bag'],[ctx.nozzle,'nozzle'],[ctx.spatula,'spatula'],[ctx.serrated,'serrated']]){
       if(target.isMesh)continue
       replaceChildren(target,name)
     }
+    // 烤箱玻璃门：深色半透明 + 环境反射，接近参考图的玻璃门观感
+    ctx.oven.group.traverse(o=>{
+      if(!o.isMesh)return
+      if(/door_glass/i.test(o.name)){
+        o.material=new THREE.MeshStandardMaterial({color:0x2a1a12,transparent:true,opacity:.38,roughness:.18,metalness:.05,envMapIntensity:.35,side:THREE.FrontSide,depthWrite:false})
+        o.renderOrder=1
+      }
+    })
     // Keep the existing whisk transform and gesture logic, while giving the
     // stirring tool a full wire cage and a shaped wooden grip.
     for(const child of ctx.whisk.children.slice())remove(child)
@@ -157,8 +188,11 @@ function createAssetKit(scene) {
     for(const child of ctx.whisk.children)if(child!==fold)child.userData.whiskOnly=true
     ctx.oven.glowMat=ctx.oven.group.getObjectByName('oven_inner_glow').material
     ctx.oven.lampMat=ctx.oven.group.getObjectByName('status_lamp').material
+    // 首次进入就点亮炉内暖光（原来从未赋值，沿用 GLB 近黑色）
+    ctx.oven.glowMat.color.setHex(0x8a4418)
+    ctx.oven.lampMat.color.setHex(0x8a7a55)
     for(const child of ctx.turntable.children.slice())if(child!==ctx.cake)remove(child)
-    const turn=this.create('turntable_model');turn.position.y=.9;ctx.turntable.add(turn)
+    const turn=buildTurntable();turn.position.y=.9;ctx.turntable.add(turn)
     const pan=this.create('pan_model').getObjectByProperty('isMesh',true)
     ctx.pan.geometry.dispose();ctx.pan.geometry=pan.geometry;ctx.pan.geometry.translate(0,-.0725,0);ctx.pan.material=pan.material
     const sponge=this.create('whole_sponge').getObjectByProperty('isMesh',true)

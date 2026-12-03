@@ -8,15 +8,15 @@ const COUNTER_TOP = 0.9
 
 function makeMaterials(THREE) {
   return {
-    wood: new THREE.MeshStandardMaterial({ color: 0x8a5634, roughness: 0.7, metalness: 0 }),
-    woodDark: new THREE.MeshStandardMaterial({ color: 0x4b2d1e, roughness: 0.78, metalness: 0 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x8a5634, roughness: 0.78, metalness: 0 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x4b2d1e, roughness: 0.86, metalness: 0 }),
     wall: new THREE.MeshStandardMaterial({ color: 0x39251b, roughness: 0.95 }),
     floor: new THREE.MeshStandardMaterial({ color: 0x2c1e16, roughness: 0.92 }),
-    metal: new THREE.MeshStandardMaterial({ color: 0xcfc4b4, roughness: 0.32, metalness: 0.75 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0xcfc4b4, roughness: 0.40, metalness: 0.55 }),
     sponge: new THREE.MeshStandardMaterial({ color: 0xe8c07a, roughness: 0.92 }),
     cream: new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: 0.58 }),
-    ceramic: new THREE.MeshStandardMaterial({ color: 0xfff0d8, roughness: 0.3 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0xd8e6dd, roughness: 0.15, metalness: 0.1 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: 0xfff0d8, roughness: 0.42 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0xd8e6dd, roughness: 0.22, metalness: 0.05 }),
     shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false })
   }
 }
@@ -423,7 +423,7 @@ function buildKitchen(THREE) {
 
   // 烤箱放在案板右后方，与裱花袋前后错开，互不遮挡
   const oven = buildOven(THREE, mats)
-  oven.group.position.set(0.62, COUNTER_TOP, -0.33)
+  oven.group.position.set(0.52, COUNTER_TOP, -0.28)
   oven.group.rotation.y = -0.25
   scene.add(oven.group)
 
@@ -447,12 +447,12 @@ function buildKitchen(THREE) {
   scene.add(ingredients.group)
   const SHELF_TOP = 1.37
   const SHELF_Z = -1.3
-  ingredients.items.flour.position.set(-0.45, SHELF_TOP, SHELF_Z)
-  ingredients.items.milk.position.set(-0.15, SHELF_TOP, SHELF_Z)
-  ingredients.items.oil.position.set(0.15, SHELF_TOP, SHELF_Z)
-  ingredients.items.eggs.position.set(0.45, SHELF_TOP, SHELF_Z)
-  // 架子上距离较远，适当放大提高可读性
-  Object.keys(ingredients.items).forEach((k) => ingredients.items[k].scale.setScalar(1.25))
+  ingredients.items.flour.position.set(-0.42, SHELF_TOP, SHELF_Z)
+  ingredients.items.milk.position.set(-0.24, SHELF_TOP, SHELF_Z)
+  ingredients.items.oil.position.set(-0.07, SHELF_TOP, SHELF_Z)
+  ingredients.items.eggs.position.set(0.17, SHELF_TOP, SHELF_Z)
+  // 架子上距离较远，适当放大提高可读性（参考图为紧凑一排）
+  Object.keys(ingredients.items).forEach((k) => ingredients.items[k].scale.setScalar(2.0))
 
   const whisk = buildWhisk(THREE, mats)
   whisk.position.set(-0.92, COUNTER_TOP + .023, 0.02)
@@ -470,10 +470,16 @@ function buildKitchen(THREE) {
   }
 
   addToTable(new THREE.CylinderGeometry(0.2, 0.16, 0.025, 40), mats.metal, COUNTER_TOP + 0.012)
-  addToTable(new THREE.CylinderGeometry(0.185, 0.185, 0.012, 40), mats.ceramic, COUNTER_TOP + 0.032)
+  addToTable(new THREE.CylinderGeometry(0.185, 0.172, 0.030, 48), mats.ceramic, COUNTER_TOP + 0.023)
+  // 厚边圆角：让转盘有参考图的厚盘感，顶面仍在 COUNTER_TOP + 0.038，蛋糕落点不变
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.180, 0.010, 10, 48), mats.ceramic)
+  rim.rotation.x = Math.PI / 2
+  rim.position.y = COUNTER_TOP + 0.038
+  rim.name = 'turntable-rim'
+  turntable.add(rim)
 
   const cake = new THREE.Group()
-  cake.position.y = COUNTER_TOP + 0.038
+  cake.position.y = COUNTER_TOP + 0.055
   turntable.add(cake)
 
   // 简洁完整的蛋糕胚：不叠加任何夹层。
@@ -613,9 +619,9 @@ function buildKitchen(THREE) {
   shadow.position.y += .002
 
   // 相机：第一人称，站在案板前，初始视线落在蛋糕中心
-  const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 30)
-  camera.position.set(.05, 1.46, 1.05)
-  const target = new THREE.Vector3(-.06, 1.16, -.38)
+  const camera = new THREE.PerspectiveCamera(64, 1, 0.05, 30)
+  camera.position.set(.05, 1.34, 1.24)
+  const target = new THREE.Vector3(-.06, 1.12, -.42)
 
   return {
     scene, camera, target, cake, turntable, mats, COUNTER_TOP,

@@ -69,7 +69,7 @@ function buildRoom(T, scene, tableTop, wood) {
   const walls = []
   const width = 4.4, depth = 3.8, height = 2.65
   const back = -1.5, front = back + depth, middle = (back + front) / 2
-  const wallMat = new T.MeshBasicMaterial({ color: 0xe5e2d7, vertexColors: true, toneMapped: false, side: T.DoubleSide })
+  const wallMat = new T.MeshBasicMaterial({ color: 0xb08b6e, vertexColors: true, toneMapped: false, side: T.DoubleSide })
   const faces = [
     ['shelves', width, [0,height/2,back], 0],
     ['window', depth, [-width/2,height/2,middle], Math.PI/2],
@@ -120,11 +120,11 @@ function buildRoom(T, scene, tableTop, wood) {
       float frame=smoothstep(.012,.035,abs(win.x))*smoothstep(.012,.035,abs(win.y));
       frame*=smoothstep(.010,.029,abs(abs(win.x)-.28));
       float leaves=.83+.17*sin(win.x*27.+sin(win.y*31.))*cos(win.y*22.+win.x*13.);
-      gl_FragColor=vec4(1.,.97,.88,.12*edge.x*edge.y*frame*leaves);
+      gl_FragColor=vec4(1.,.97,.88,.22*edge.x*edge.y*frame*leaves);
     }`
   })
   plane('sun-on-floor',width,depth,[0,.002,middle],[-Math.PI/2,0,0],light)
-  plane('sun-on-counter',2.4,1.2,[0,tableTop+.0015,0],[-Math.PI/2,0,0],light)
+  plane('sun-on-counter',2.4,1.2,[0,tableTop+.004,0],[-Math.PI/2,0,0],light)
   // A pair of soft light shafts ends at the counter and fades along the incoming rays.
   const shaftMat = new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,

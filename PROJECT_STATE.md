@@ -1,5 +1,39 @@
 # 蛋糕体验坊 · 项目状态
 
+## 2026-12-03 v3.1 视觉修缮（光照/转盘/抽屉/四件原料，未提交）
+
+- 备份：改动前 7 个源码文件在 `backups/pre-visual-polish-20261203/`；新增 `core/runtime-models.js`。
+- P1 光照：exposure 1.02→0.98、Hemisphere 1.12→1.05、Directional 2.55→2.05；桌面光斑 alpha 158→96、墙面暖光 92→82、窗格 shader .30→.22；mats.metal rough .40/metal .55、ceramic .42、wood .78、woodDark .86。
+- P1 材质：所有 GLB 标准材质默认 `envMapIntensity .55`，按材质覆盖（ivory .45 / oak .30 / steel .45 / oven_interior .20）。
+- P1 烤箱：`oven_glow/lamp` 改 `MeshBasicMaterial + toneMapped:false + DoubleSide`，加 64×128 暖白径向贴图；门玻璃 opacity .62→.38、rough .06→.18、FrontSide、depthWrite false；首次进入补初始色 `0x8a4418`；OVEN_DARK 改 0x8a4418、烘烤中 0xffb45e。
+- P2 转盘：Lathe 重建（座脚 .166/14mm + 盘体 r.185 厚 24.5mm + 圆唇），顶面 0.9375（蛋糕 0.938 不变）；盘色 #f3d2b2、座脚 #bf7e4e；非对称铜弧 24° + 顶面车削纹与偏心釉点；转速 0.006→0.010。
+- P2 转盘底部（按 K20 补）：底盘 r.113/12mm + 收腰柱 r.056 **高 22mm** + 盘体减薄到 18mm，总高 54.5mm（原 37.5mm）；底盘装饰环 r.089 + 盘壁分界环；蛋糕落点同步改为 COUNTER_TOP+0.055。**默认俯视视角下柱脚被盘面遮挡（底盘/柱小于盘面，几何必然）**，接近平视才可见。
+- P3 抽屉：删除 scene-kitchen 旧三块 0x4b2d1e 浮板与 6.4cm 小把手（它们挡住 GLB 原生抽屉）；移除 GLB `drawer_handle`；新增 `buildDrawerSet`：深色外框 #6e2c0b + 木纹内芯 #964317（6mm 暗缝）+ 铜色杯形拉手 #b26a3a（半环+穹面+螺丝），三组对齐 x ±0.72/0。
+- P3 相机：下调到 (0.05,1.33,1.20) → 目标 (-0.06,1.03,-0.40)，台面下可见范围扩大。
+- P4 原料：`buildPackage`（纸袋/奶盒/油瓶）+ `buildEggTray` 全部程序化重建，按低模+贴图+盒式投影；牛皮纸/纸盒/玻璃为 128×128 DataTexture + bump；删除旧外壳与残留件（封条/蓝带/旧盖），保留 contents 液位柱；油瓶 x→-0.07、蛋托 x→0.17（消除 12mm 重叠）；标签加 polygonOffset 防闪烁。
+- 验证：`verify-kitchen-regressions.cjs` 40/40；`verify-m2-interaction.cjs` 长按倒入 0→10.9g；ready=true、error 空；厨房分包 1976KB（<2048KB）。
+- 证据：`build/p4-compare.png`（左参考/右实现）、`build/p4-shelf-zoom.png`（架子放大）。
+- 未通过/待确认：抽屉在模拟器被底部面板遮挡（真机全屏可见）；四件模型在 390px 下细节偏小，折顶/侧折角需更大分辨率复核；烤箱点光源未加；实体真机、短屏、正式包未验证。
+- 未提交、未推送、未发布。
+
+## 2026-12-03 v3.0 回退 e003028 后的视觉重做（M1/M2，未提交）
+
+- 回退：`git checkout -- .` 回到 e003028；v2.1 在途代码（reference-kitchen.js、model-bytes.js、reference-interface.wxss）移到 `backups/pre-e003028-rollback-20261203/codex-code/`；22 张新版商品图已从备份恢复（27–38KB）。
+- 备份：全量工作区 537MB 在 `backups/pre-e003028-rollback-20261203/worktree/`。
+- 光影：`core/light-patch.js` 新增桌面暖光斑（DataTexture + Additive）与墙面左上暖光渐变；bakery-room 窗光 shader alpha .12→.30；主光 2.15→2.55、半球光 1.28→1.12。
+- 材质：`core/environment-map.js` 新增 PMREM 环境反射（64×32 暖色等距柱状图）；玻璃、陶瓷、金属出现高光。
+- 桌面：移除奶油桌垫；木纹重写（多频扰动 + 板缝 + 左上光斑），基色 158/108/64。
+- 墙面：`wallMat.color` 0xe5e2d7→0xb08b6e，从砖红改深暖棕。
+- 相机：FOV 58→64，机位 (0.05,1.47,1.16)，目标 (-0.06,1.14,-0.38)，烤箱完整入镜。
+- 转盘：盘面 12mm→30mm + Torus 圆边，顶面仍 COUNTER_TOP+0.038（蛋糕落点不变）。
+- 架上器物：间距 0.3→0.18m，缩放 1.25→2.0；台面下补三组抽屉 + 半月把手（模拟器被底部面板遮挡，真机可见）。
+- 绿植：`core/plant-decor.js` 用 reference-plant.png billboard，位于 (-1.26,1.90,-1.46)。
+- 烤箱：door_glass 改深色半透明玻璃（opacity .62 + 环境反射）；OVEN_DARK 0x241a14→0x6b3a1c，门内暖光可见。
+- 体积：删 bakery-walls-v1.jpg(621KB)、bakery-walls.jpg(292KB)、kitchen-kit.glb.br(48KB)；bakery-walls-v2 压到 1024×682。厨房分包 3334KB→1961KB（2MB 内）。
+- 验证：`node build/verify-kitchen-regressions.cjs` 40/40 通过；`node build/verify-m2-interaction.cjs` 长按倒入 0→10.9g 通过；ready=true、error 为空。
+- 对比图：`build/m3-final-compare.png`（左参考图 / 右实现）。观感约 80%，未做像素级验收。
+- 未验证：实体真机、320×568 短屏、正式包与上传（.glb 不在白名单）；纸袋/奶盒仍为简化造型。未提交、未推送、未发布。
+
 ## 2026-12-02 厨房商城视觉统一改版 0.4.0（本地未发布）
 
 - 厨房、商城、试摆统一为深可可棕、深橄榄面板、蜂蜜金按钮；共用样式位于 `miniprogram/styles/bakery-theme.wxss`，首页保持参考基准。订单放大便签仍用暖羊皮纸。

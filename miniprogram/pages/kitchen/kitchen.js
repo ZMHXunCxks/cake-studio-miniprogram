@@ -15,6 +15,9 @@ const { ART_LAYOUT } = require('../../core/decor-positions.js')
 const { disposeScene } = require('./core/dispose-scene.js')
 const { loadFruitAtlas } = require('./core/fruit-models.js')
 const { disposeWallTexture, applyWallTexture } = require('./core/wall-texture.js')
+const { addSunPatch, addWallGlow } = require('./core/light-patch.js')
+const { buildEnvironment } = require('./core/environment-map.js')
+const { addPlant } = require('./core/plant-decor.js')
 
 const CAKE_PHASE = /^(slice|fill[12]|coat|pipe$|deco$|write$|result$)/
 const BOWL_PHASE = /^(separate|yolkMix|whip|foldReady|fold)$/
@@ -24,7 +27,7 @@ const TOUCH_TAP_SLOP = 12
 
 const RAW_SPONGE = 0xf2e2bd
 const BAKED_SPONGE = 0xe0aa5e
-const OVEN_DARK = 0x241a14
+const OVEN_DARK = 0x8a4418
 const STIR_TARGET = Math.PI * 4
 const DEFOAM_SPEED = 9
 
@@ -401,6 +404,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       assets.install(ctx)
       this.contactShadows=ctx.contactShadows
       this.scene = ctx.scene
+      // 环境反射：让玻璃、陶瓷、金属获得高光与反射
+      if (this.webglRenderer) {
+        this.envMap = buildEnvironment(this.webglRenderer)
+        if (this.envMap) this.scene.environment = this.envMap
+      }
       this.camera = ctx.camera
       this.turntable = ctx.turntable
       this.cake = ctx.cake
@@ -458,6 +466,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.canvasRect = rect
       // 镜头尺寸和朝向确定后再排布后墙，图片加载失败保留原墙。
       applyWallTexture(this, '/pages/kitchen/images/bakery-walls-v2.jpg')
+      // 桌面窗光斑：独立叠加层，保证固定视角下可见
+      this.sunPatch = addSunPatch(this.scene, COUNTER_TOP + 0.006)
+      this.wallGlow = addWallGlow(this.scene, 4.4, 2.65, -1.497)
+      addPlant(this).then((plant) => {
+        if (plant && !this._disposed) this.plantDecor = plant
+        else if (plant) plant.dispose()
+      })
       loadFruitAtlas(this)
       loadDecorTextures(this, THREE)
 
@@ -547,9 +562,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace
         const label = new THREE.Mesh(
           new THREE.PlaneGeometry(style.w, style.h),
-          new THREE.MeshBasicMaterial({ map: texture })
+          new THREE.MeshBasicMaterial({ map: texture, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
         )
-        label.position.set(style.pos[0], style.pos[1], style.pos[2])
+        label.position.set(style.pos[0], style.pos[1], style.pos[2] + 0.0015)
         this.ingredients.items[key].add(label)
       } catch (e) {
         // 单个标签失败不影响主流程
@@ -600,7 +615,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       // 组装阶段转速由玩家滑块控制（0 = 停转），空闲时固定速度
       const speed = this.data.phase === 'slice' || this.data.phase === 'result' || this.data.phase.endsWith('Fruit') ? 0 : this.isAssemblyPhase()
         ? this.data.turnSpeed * 0.0002
-        : (this.isFinishingPhase() ? 0 : 0.006) // 挤花装饰点按时停转，避免点不准
+        : (this.isFinishingPhase() ? 0 : 0.010) // 挤花装饰点按时停转，避免点不准
       this.turntable.rotation.y += speed
     }
 
@@ -1178,7 +1193,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   onBake() {
     if (this.data.transitionTitle || this.data.phase !== 'bake') return
     this.cake.visible = false
-    this.oven.glowMat.color.set(0xff8c3a)
+    this.oven.glowMat.color.set(0xffb45e)
     this.oven.lampMat.color.set(0xffa02a)
     this.advancePhase({
       phase: 'baking',
@@ -1941,6 +1956,22 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     this.stopPour()
     disposeWallTexture(this)
+    if (this.sunPatch) {
+      this.sunPatch.dispose()
+      this.sunPatch = null
+    }
+    if (this.wallGlow) {
+      this.wallGlow.dispose()
+      this.wallGlow = null
+    }
+    if (this.envMap) {
+      this.envMap.dispose()
+      this.envMap = null
+    }
+    if (this.plantDecor) {
+      this.plantDecor.dispose()
+      this.plantDecor = null
+    }
     const retainedTextures = [this.fruitAtlas, ...Object.values(this.decorTextures || {})].filter(Boolean)
     if (this.bakeTimer) {
       clearInterval(this.bakeTimer)
