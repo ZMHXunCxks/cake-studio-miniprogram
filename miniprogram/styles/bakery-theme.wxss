@@ -57,9 +57,9 @@
 .stage .score-detail-head{color:#f2e4ce}
 .stage .score-reason,.stage .reward-reason{color:#c9bdab}
 .stage .sheet-mask{background:rgba(11,8,6,.72)}
-.stage .detail-sheet,.stage .purchase-prompt,.stage .phase-bridge{background:#243126;color:#fff1db}
-.stage .sheet-heading,.stage .purchase-title,.stage .bridge-title{color:#fff1db}
-.stage .sheet-close,.stage .purchase-price,.stage .bridge-from{color:#cbc9b5}
+.stage .detail-sheet,.stage .purchase-prompt{background:#243126;color:#fff1db}
+.stage .sheet-heading,.stage .purchase-title{color:#fff1db}
+.stage .sheet-close,.stage .purchase-price{color:#cbc9b5}
 .stage .detail-sheet.order-paper{background:#f4e7c8;color:#42362f;border-color:#c6a66c}
 .stage .detail-sheet.order-paper .sheet-heading{color:#433b30}
 .stage .detail-sheet.order-paper .sheet-close{color:#574737}
@@ -68,8 +68,6 @@
 .stage .detail-sheet.order-paper .paper-total,.stage .detail-sheet.order-paper .paper-shop{color:#614c37}
 .stage .order-detail-title{background:transparent;color:#844b38}
 .stage .order-detail-row>text,.stage .order-detail-note{color:#786a56}
-.stage .phase-bridge{background:#243126}
-.stage .bridge-track{background:#51483c}.stage .bridge-track>view{background:#edc47c}
 
 .preview-page.preview-page{background:#2b1d16}
 .preview-page .preview-head,.preview-page .preview-controls{background:rgba(36,43,34,.97);color:#fff1db}

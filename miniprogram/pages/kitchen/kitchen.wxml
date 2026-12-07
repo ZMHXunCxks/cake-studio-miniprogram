@@ -1,9 +1,9 @@
-<view class="stage phase-{{phase}} {{orderDetailsOpen ? 'reading-order' : ''}} {{transitionTitle ? 'changing-phase' : ''}} transition-{{transitionStage}}">
-  <view class="canvas-viewport"><image wx:if="{{orderDetailsOpen}}" class="scene-still" src="{{orderBackdrop || '/images/home-bg.jpg'}}" mode="aspectFill"></image><canvas
+<view class="stage phase-{{phase}} {{orderDetailsOpen ? 'reading-order' : ''}}">
+  <view class="canvas-viewport"><image wx:if="{{orderDetailsOpen || resultModalOpen}}" class="scene-still" src="{{orderDetailsOpen ? (orderBackdrop || '/images/home-bg.jpg') : (resultBackdrop || '/images/home-bg.jpg')}}" mode="aspectFill"></image><canvas
     type="webgl"
     id="glcanvas"
     class="gl"
-    hidden="{{orderDetailsOpen || scoreDetailsOpen || error || renderPaused}}"
+    hidden="{{orderDetailsOpen || scoreDetailsOpen || error || renderPaused || resultModalOpen}}"
     style="width:{{canvasWidth}};height:{{canvasHeight}}"
     bindtouchstart="onTouchStart"
     catchtouchmove="onTouchMove"
@@ -12,6 +12,7 @@
   ></canvas></view>
 
   <canvas type="2d" id="tex-flour" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-sugar" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-milk" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-oil" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-eggs" class="tex-canvas"></canvas>
@@ -32,6 +33,10 @@
   <canvas type="2d" id="tex-art-lounge" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-plaque" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-wall" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-floor" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-wood" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-wood-beam" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-kraft" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-plant" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-tool-wood" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-cake-crust" class="tex-canvas"></canvas>
@@ -48,6 +53,7 @@
   <scroll-view wx:if="{{viewPanelOpen}}" scroll-x class="hud view-panel">
     <view class="view-actions">
       <view class="view-choice {{viewPreset === 'wide' ? 'selected' : ''}}" data-view="wide" bindtap="onChooseView">全景</view>
+      <view class="view-choice {{viewPreset === 'room' ? 'selected' : ''}}" data-view="room" bindtap="onChooseView">全屋</view>
       <view class="view-choice {{viewPreset === 'front' ? 'selected' : ''}}" data-view="front" bindtap="onChooseView">正面</view>
       <view class="view-choice {{viewPreset === 'left' ? 'selected' : ''}}" data-view="left" bindtap="onChooseView">左侧</view>
       <view class="view-choice {{viewPreset === 'right' ? 'selected' : ''}}" data-view="right" bindtap="onChooseView">右侧</view>
@@ -70,14 +76,16 @@
     <view class="ticket-bottom"><text>写「{{order.wish}}」</text><text>{{order.quote}} 金币</text></view>
   </view>
 
-  <view class="hud hud-tip" wx:if="{{!error}}">
+  <view class="hud hud-tip" wx:if="{{!error && !admireMode}}">
     <text wx:if="{{!decorPanelOpen && (phase==='weigh'||phase==='separate'||phase==='yolkMix'||phase==='whip'||phase==='foldReady'||phase==='fold')}}" class="prep-tag">备料 {{subStep}}/5 · </text>
-    <text>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '点后墙空白处放挂画；拖动可换角度' : '拖动场景查看背景布置') : tip)}}</text>
+    <text wx:if="{{debugLine}}" class="debug-text">{{debugLine}}</text>
+    <text wx:else>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '松手保存；中间视角拖到屏幕边缘可转向' : '拖动画框改位置；拖动空白处转视角') : tip)}}</text>
   </view>
 
   <view class="hud op-panel" wx:if="{{decorPanelOpen && !viewPanelOpen && !error && ready}}">
     <view class="panel-heading">
       <text class="panel-title">背景装饰</text>
+      <view class="mini-btn decor-middle {{decorMiddleView ? 'op-active' : ''}}" bindtap="onToggleDecorMiddleView">{{decorMiddleView ? '返回原视角' : '全局中间视角'}}</view>
       <view class="mini-btn primary panel-close" bindtap="onResetView">完成</view>
     </view>
     <scroll-view scroll-x show-scrollbar="{{false}}" class="decor-shelf"><view class="decor-track">
@@ -93,11 +101,7 @@
     <view class="mini-btn shop-link" bindtap="onGoShop">去商城</view>
   </view>
 
-  <view class="hud op-panel {{pendingMaterial ? 'choosing-purchase' : ''}}" wx:if="{{!decorPanelOpen && !viewPanelOpen && !error && ready}}">
-    <view wx:if="{{transitionTitle}}" class="phase-bridge" catchtap="onSheetTap">
-      <text class="bridge-from">{{transitionFrom}}</text><text class="bridge-title">{{transitionTitle}}</text>
-      <view class="bridge-track"><view></view></view>
-    </view>
+  <view class="hud op-panel {{pendingMaterial ? 'choosing-purchase' : ''}}" wx:if="{{!decorPanelOpen && !viewPanelOpen && !error && ready && !admireMode}}">
     <view wx:if="{{pendingMaterial}}" class="purchase-prompt" aria-role="dialog">
       <view class="purchase-title">买{{pendingMaterial.name}}？</view>
       <view class="purchase-price">{{pendingMaterial.price}} 金币 · 现有 {{pendingMaterial.balance}} 金币 · {{pendingMaterial.consumable ? "本次购买 2 份，每张蛋糕用 1 份" : "购买后永久拥有"}}</view>
@@ -119,9 +123,11 @@
         </view>
       </view>
 
-      <view class="scale-read">
-        {{scaleWeight}}<text class="unit">{{currentUnit}}</text>
-        <text class="target">/ 目标 {{currentTarget}}{{currentUnit}}</text>
+      <!-- R1：读数区始终显示重量（克）。鸡蛋按 50g/枚折算；达标/超差用颜色区分 -->
+      <view class="scale-read {{feedbackCls}}">
+        {{scaleWeight}}<text class="unit">g</text>
+        <text class="target">/ 目标 {{scaleTargetGrams}}g</text>
+        <text wx:if="{{scaleIsEgg}}" class="egg-note">（{{currentTarget}} 枚 × 50g）</text>
       </view>
       <view class="fb fb-{{feedbackCls}}">{{feedbackText}}</view>
 
@@ -147,32 +153,40 @@
 
     <block wx:if="{{phase === 'separate'}}">
       <view class="op-btn op-main" bindtap="onSeparateTap">磕一枚鸡蛋（剩 {{eggsLeft}} 枚）</view>
+      <!-- R3：磕蛋时秤读数随之变化（每枚 50g），让「磕一颗少一颗」有重量反馈 -->
+      <view class="scale-read {{feedbackCls}}">
+        {{scaleWeight}}<text class="unit">g</text>
+        <text class="target">/ 目标 {{scaleTargetGrams}}g</text>
+      </view>
       <view class="op-note">蛋清 → 蛋白碗 · 蛋黄 → 蛋黄糊碗</view>
     </block>
 
     <block wx:if="{{phase === 'yolkMix' || phase === 'whip' || phase === 'fold'}}">
       <view class="stir-text">
-        {{phase === 'whip' ? '打发蛋白' : (phase === 'fold' ? '翻拌面糊' : '搅拌蛋黄糊')}} {{stirProgress}}%
+        {{phase === 'whip' ? '打发蛋白' : (phase === 'fold' ? '翻拌面糊' : (stirProgress < 34 ? '油奶乳化' : '搅拌蛋黄糊'))}} {{stirProgress}}%
       </view>
       <view class="track"><view class="fill" style="width: {{stirProgress}}%;"></view></view>
       <view class="op-note whip" wx:if="{{phase === 'whip'}}">{{whipStage}}</view>
+      <view class="op-note sugar" wx:if="{{phase === 'whip' && sugarNote}}">{{sugarNote}}</view>
+      <view class="op-note" wx:if="{{phase === 'yolkMix' && stirProgress < 34}}">先把玉米油和牛奶搅到乳化（发白、不分层），再加蛋黄和面粉</view>
       <view class="op-note defoam" wx:if="{{phase === 'fold' && defoam > 0}}">消泡 {{defoam}}% · 太猛了，轻一点！</view>
       <view class="op-note">在屏幕上画圈，画满两圈完成</view>
     </block>
 
     <block wx:if="{{phase === 'foldReady'}}">
       <view class="op-btn op-main" bindtap="onFoldTap">把蛋白霜拌入蛋黄糊</view>
-      <view class="op-note">蛋白霜已打到硬性发泡</view>
+      <view class="op-note">蛋白霜已打到硬性发泡，糖已分三次加完</view>
     </block>
 
     <block wx:if="{{phase === 'bake'}}">
-      <view class="op-btn op-main" bindtap="onBake">开始烤胚</view>
-      <view class="op-note">面糊已入模</view>
+      <view class="op-btn op-main {{preheating ? 'disabled' : ''}}" bindtap="onBake">{{preheating ? '预热中…' : '开始烤胚'}}</view>
+      <view class="op-note">面糊已入模 · 烤箱先预热到 150°C</view>
     </block>
 
     <block wx:if="{{phase === 'baking'}}">
-      <view class="stir-text">烘烤中 {{bakeProgress}}%</view>
+      <view class="stir-text">{{cooling ? '震模 · 倒扣冷却' : '烘烤中'}} {{bakeProgress}}%</view>
       <view class="track"><view class="fill" style="width: {{bakeProgress}}%;"></view></view>
+      <view class="op-note" wx:if="{{cooling}}">出炉先震模排气，再倒扣冷却，戚风才不会回缩</view>
     </block>
 
     <block wx:if="{{phase === 'nozzlePlace'}}">
@@ -349,6 +363,35 @@
       <view class="mini-btn shop-link" bindtap="onGoShop">去商城</view>
     </block>
     </view>
+  </view>
+
+  <!-- 完成弹窗：遮罩点击不关闭，只能点关闭按钮或主按钮 -->
+  <view wx:if="{{resultModalOpen}}" class="result-mask {{resultModalLeaving ? 'leaving' : ''}}" catchtouchmove="onSheetTap">
+    <view class="result-card {{resultModalLeaving ? 'leaving' : ''}}" aria-role="dialog" aria-label="恭喜你，成功做好蛋糕">
+      <view class="result-close" aria-role="button" aria-label="关闭弹窗欣赏蛋糕" bindtap="onCloseResultModal">×</view>
+      <view class="result-ribbon"><view class="ribbon-dot"></view><view class="ribbon-dot"></view><view class="ribbon-dot"></view><view class="ribbon-dot"></view><view class="ribbon-dot"></view></view>
+      <view class="result-title">恭喜你！</view>
+      <view class="result-subtitle">成功做好蛋糕</view>
+      <view class="result-metrics">
+        <view class="metric metric-1"><view class="metric-value">{{score}}</view><view class="metric-label">得分</view></view>
+        <view class="metric metric-2"><view class="metric-value stars">{{stars === 3 ? '★★★' : (stars === 2 ? '★★☆' : '★☆☆')}}</view><view class="metric-label">星级</view></view>
+        <view class="metric metric-3"><view class="metric-value">{{coinsEarned}}</view><view class="metric-label">本单金币</view></view>
+      </view>
+      <view wx:if="{{leveledUp}}" class="result-levelup">升级到 Lv.{{level}}！</view>
+      <!-- R13：弹窗内直接提供「继续下一单」与「回到主界面」，不必先关闭再找入口 -->
+      <view class="result-actions">
+        <view class="result-next" aria-role="button" bindtap="onNextOrder">继续下一单</view>
+        <view class="result-home" aria-role="button" bindtap="onGoHome">回到主界面</view>
+      </view>
+      <view class="result-admire" aria-role="button" bindtap="onCloseResultModal">欣赏蛋糕</view>
+    </view>
+  </view>
+
+  <!-- 欣赏模式：成品完整可见、可转动视角。这里同时提供三个出口：再看结果、继续下一单、回到主界面 -->
+  <view wx:if="{{admireMode && phase === 'result'}}" class="hud admire-bar">
+    <view class="admire-reopen" aria-role="button" bindtap="onReopenResult">再看结果</view>
+    <view class="admire-next" aria-role="button" bindtap="onNextOrder">继续下一单</view>
+    <view class="admire-home" aria-role="button" bindtap="onGoHome">回到主界面</view>
   </view>
 
   <view wx:if="{{orderDetailsOpen}}" class="sheet-mask paper-mask" catchtouchmove="onSheetTap">

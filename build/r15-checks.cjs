@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('fs'),path=require('path');
+const THREE=require('../miniprogram/pages/kitchen/libs/three.js');
+const api=require('../miniprogram/core/decor-positions.js'),{artFrame,decorView}=require('../miniprogram/pages/kitchen/core/scene-decor.js'),storage=require('../miniprogram/core/storage.js');
+const checks=[];function check(name,fn){try{fn();checks.push({name,pass:true})}catch(e){checks.push({name,pass:false,error:e.message})}}
+const positions={back:{x:0,y:1.4},left:{x:-1.45,y:1.4,wallId:'left'},right:{x:1.4,y:2.2,wallId:'right'},front:{x:-1.3,y:1.5,wallId:'front'}};
+check('旧档不加字段且保留原后墙位置',()=>{assert.deepEqual(api.normalizeArtPositions({wallArt:{x:.45,y:1.35}}),{wallArt:{x:.45,y:1.35}});assert.deepEqual(api.resolveArtPosition('wallArt',{}),{x:0,y:1.12})});
+for(const [wallId,point]of Object.entries(positions)){
+ check(wallId+' 位置能规范化和保存，顶层存档键不变',()=>{const raw={wallArt:point};assert.deepEqual(api.normalizeArtPositions(raw),raw);let saved;global.wx={setStorageSync:(k,v)=>{assert.equal(k,'cake_studio_save_v1');saved=JSON.parse(v)}};const old={...storage.DEFAULT_SAVE,owned:['wallArt'],envOn:{wallArt:true}};const r=storage.setArtPosition(old,'wallArt',point.x,point.y,wallId);assert.ok(r.save,r.error);assert.deepEqual(r.save.artPositions.wallArt,point);assert.deepEqual(Object.keys(saved).sort(),Object.keys(old).sort())});
+ check(wallId+' 三幅画贴墙且朝向室内，试摆读取同一位置',()=>{for(const key of ['wallArt','catCloseArt','catLoungeArt']){const frame=artFrame(THREE,key,null,null,{[key]:point}),view=decorView(THREE,key,{[key]:point});assert.ok(frame.position.distanceTo(view.target)<1e-8);const normal=new THREE.Vector3(0,0,1).applyQuaternion(frame.quaternion);const expected={back:[0,0,1],left:[1,0,0],right:[-1,0,0],front:[0,0,-1]}[wallId];assert.ok(normal.distanceTo(new THREE.Vector3(...expected))<1e-7);if(wallId==='left')assert.equal(frame.position.x,-2.574);if(wallId==='front')assert.equal(frame.position.z,3.074)}});
+}
+check('不同墙同一坐标不互相占位',()=>{assert.equal(api.canPlaceArt('wallArt',-1.45,1.4,{catCloseArt:{x:-1.45,y:1.4,wallId:'front'}},['wallArt','catCloseArt'],'left'),true)});
+check('越界与门窗区域不保存',()=>{assert.equal(api.canPlaceArt('wallArt',3,1.4,{},[],'left'),false);assert.equal(api.canPlaceArt('wallArt',0,1.4,{},[],'left'),false);assert.equal(api.canPlaceArt('wallArt',1,1.4,{},[],'front'),false)});
+check('未知墙或损坏新字段回落默认位置',()=>{assert.deepEqual(api.resolveArtPosition('wallArt',{wallArt:{x:0,y:1.3,wallId:'roof'}}),{x:0,y:1.12})});
+const report={passed:checks.filter(c=>c.pass).length,total:checks.length,checks};fs.writeFileSync(path.join(__dirname,process.argv.includes('--before')?'r15-checks-before.json':'r15-checks-after.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));process.exitCode=report.passed===report.total?0:1;

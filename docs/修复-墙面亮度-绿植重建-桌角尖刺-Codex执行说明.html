@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>墙面亮度 · 绿植重建 · 桌角尖刺 · 交给 Codex 的执行说明</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei","PingFang SC",sans-serif; color:#2a211c; font-size:10.5pt; line-height:1.65; margin:0; background:#fff; }
+  h1 { font-size:22pt; margin:0 0 4px; letter-spacing:-.5px; }
+  h2 { font-size:14pt; margin:24px 0 10px; padding-bottom:6px; border-bottom:2px solid #8B5E3C; color:#5a3722; }
+  h3 { font-size:11.5pt; margin:14px 0 6px; color:#7a4a2a; }
+  p { margin:6px 0; }
+  .cover { padding:26px 0 6px; }
+  .kicker { font-size:9.5pt; letter-spacing:2px; color:#b08a4e; text-transform:uppercase; }
+  .sub { color:#6b5a4e; font-size:11pt; margin-top:6px; }
+  .meta { margin-top:12px; font-size:9.5pt; color:#7a6a5c; }
+  .rule { height:3px; background:linear-gradient(90deg,#8B5E3C,#d9b382,#fff); margin:16px 0; }
+  table { width:100%; border-collapse:collapse; margin:8px 0 14px; font-size:9.5pt; }
+  th,td { border:1px solid #e2d6c8; padding:6px 8px; vertical-align:top; }
+  th { background:#f6eee2; color:#5a3722; font-weight:600; text-align:left; }
+  tr:nth-child(even) td { background:#fbf8f3; }
+  code,pre { font-family:Consolas,"Courier New",monospace; }
+  code { background:#f4ece0; padding:1px 4px; border-radius:3px; font-size:9pt; }
+  pre { background:#2c211b; color:#f3e6d4; padding:10px 12px; border-radius:6px; font-size:8.5pt; line-height:1.5; white-space:pre-wrap; }
+  .warn { border-left:4px solid #c0392b; background:#fdf3f1; padding:10px 12px; margin:12px 0; }
+  .note { border-left:4px solid #b08a4e; background:#fbf6ec; padding:10px 12px; margin:12px 0; }
+  .quote { border:1px solid #d8c9b4; background:#fcfaf6; padding:10px 12px; margin:10px 0; font-size:9.5pt; line-height:1.68; }
+  h4 { font-size:10.5pt; margin:10px 0 4px; color:#5a3a22; }
+  .figrow { display:flex; gap:12px; margin:10px 0 6px; }
+  .fig { flex:1; }
+  .fig img { width:100%; border-radius:6px; border:1px solid #e2d6c8; display:block; }
+  .cap { font-size:8.5pt; color:#7a6a5c; margin-top:4px; }
+  ul,ol { margin:6px 0 10px 18px; padding:0; }
+  li { margin:3px 0; }
+  .pb { page-break-before:always; }
+  .tag { display:inline-block; font-size:8pt; padding:1px 6px; border-radius:10px; background:#f0e3cf; color:#7a4a2a; margin-right:4px; }
+  .tag.p0 { background:#f6d9d4; color:#8b2f22; }
+  .tag.p1 { background:#f7e6c8; color:#7a5218; }
+  .tag.p2 { background:#e3ecdf; color:#3f5f39; }
+  .out { color:#9a8b7d; }
+  .fullfig { margin: 12px 0 6px; text-align:center; }
+  .fullfig img { width:100%; max-height:225mm; object-fit:contain; border:1px solid #e2d6c8; border-radius:6px; background:#faf6f0; }
+  .fullfig .cap { margin-top:6px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="kicker">Handoff · v1.0 · 2026-12-04（接续 9 门重建 · 三项修复 · 执行协议）</div>
+  <h1>墙面亮度 · 绿植重建 · 桌角尖刺修复</h1>
+  <div class="sub">范围 3 项（R1 / R2 / R3）· 生图一律在 GPT 聊天页 · 不重做已完成内容</div>
+  <div class="meta">项目：手作蛋糕坊（微信小程序 · three.js r160）　当前版本 0.4.8　厨房目录 1944KB / 2048KB</div>
+  <div class="rule"></div>
+
+  <div class="warn">
+    <b>执行边界（先读这条）</b><br>
+    上一轮《桌子架子四件原料重建》9 道工序门已全部通过验收，本档只做<b>三项修复</b>：<br>
+    <b>R1</b> 墙面亮度还原到压暗之前；<b>R2</b> 左墙绿植重新生图并重建（有层次，不要剪纸横切面）；<b>R3</b> 修掉桌面左前角前缘的尖刺（用户红圈标注，第一嫌疑为门 1 收口端盖外露）。<br>
+    <b>其余一切不动</b>：桌子收口、木架、吊顶、面包柜、四件原料、地板、门、灯光、相机、玩法、UI。<br>
+    范围外的一律不改，即使你觉得还能更好；要动先提问。<br>
+    <b>证据要求</b>：每项交付都要给"厨房页截图 + 可复现的数值"，不接受"已改好"这类文字结论。<br>
+    <b>生图要求</b>：R2 的绿植图由<b>用户在 GPT 聊天页</b>生成；Codex 只出提示词并停下等图，不得在本界面生图。
+  </div>
+</div>
+
+<h2>0　阅读与执行协议（动手前必须完成）</h2>
+<div class="warn">
+<b>这是一份"照着做"的施工文档。按顺序执行，不要跳步。</b>
+<ol style="margin:6px 0 0">
+  <li><b>先完整读完 0–6 全部章节</b>，尤其 §2 范围表、§5 禁止事项。不许只看 §3 就开工。</li>
+  <li>读完后<b>先不要改任何文件</b>，只回复三件事：① 范围复述（3 项 + 明确不动的部分）② 你的分步计划（R1→R2→R3，每步写明改哪个文件）③ 你认为文档里缺信息的地方（最多 3 条问题）。</li>
+  <li><b>等我确认计划后</b>再动手；一次只做一项，做完给证据，再进下一项。</li>
+  <li>每完成一项，按 §6 的格式回报：改了哪些文件 / 截图 / 数值证据 / 与文档的偏差。</li>
+  <li>文档没写到的情况：<b>停下来问</b>。不允许自己发明方案，也不允许"顺手优化"范围外的东西。</li>
+  <li>不许重新生成或改写这份文档，不许改玩法、存档、UI、相机、灯光。</li>
+</ol>
+</div>
+<p style="font-size:9pt;color:#7a6650">沿用上一轮的施工图会审做法：先通读、再复述、再排工序，最后才动工。R3 尤其要先定位后动手——不预设成因，先拿到证据。</p>
+
+<h2>1　目标与现状</h2>
+<p>三项修复互相独立，按 R1 → R2 → R3 顺序执行：</p>
+<table>
+  <tr><th style="width:12%">编号</th><th style="width:20%">对象</th><th>问题</th><th>处理</th></tr>
+  <tr><td><b>R1</b></td><td>墙面亮度</td><td>上一轮门 2 按参考图压暗了墙面（乘数 <code>0xa68ca1</code>），用户现在要求还原最初亮度</td><td>乘数改回 <code>0xffffff</code>，只动一个文件一行代码</td></tr>
+  <tr><td><b>R2</b></td><td>左墙绿植</td><td>现为单层 billboard + 抠图剪影，叶片像<b>横切面</b>、排列过于整齐，缺立体感（见 §3.2 截图）</td><td>GPT 聊天页重新生图（透明底、错落有层次）→ Codex 接入并做 2~3 层视差</td></tr>
+  <tr><td><b>R3</b></td><td>桌角尖刺</td><td>桌面<b>左前角前缘</b>处有尖状凸出（用户红圈标注，见 §3.3 截图）；桌角本应是门 1 的半圆收口圆头，却多出一块尖片</td><td>定位确认后修掉；第一嫌疑为门 1 收口圆柱的<b>端盖外露</b>（见 §3.3 分析）</td></tr>
+</table>
+
+<h2>2　范围（严格按这张表）</h2>
+<table>
+  <tr><th style="width:30%">对象</th><th style="width:14%">在范围内</th><th>说明</th></tr>
+  <tr><td>墙面颜色乘数</td><td><b>是</b></td><td><code>wall-texture.js</code> 中 <code>material.color.setHex()</code> 一处；贴图文件、canvas 尺寸、曝光一律不动</td></tr>
+  <tr><td>左墙绿植</td><td><b>是</b></td><td><code>plant-decor.js</code> + 新贴图；允许拆多层平面做视差；<b>旧贴图保留不删</b>（回退用）</td></tr>
+  <tr><td>桌角尖刺</td><td><b>是</b></td><td>先定位后修；白名单 <code>scene-kitchen.js</code> 的 <code>addCounterFrontRoundover</code> 一带；若尖刺来自桌子 GLB 自带部件，只允许在挂载处隐藏，不改 GLB 文件</td></tr>
+  <tr class="out"><td>桌子收口 / 抽屉 / 拉手</td><td>否</td><td>门 1 已验收效果保持不变（R3 验收要对比确认）</td></tr>
+  <tr class="out"><td>木架 / 吊顶 / 面包柜 / 四件原料</td><td>否</td><td>9 门已验收，不动</td></tr>
+  <tr class="out"><td>地板 / 门 / 灯光 / 曝光</td><td>否</td><td>不动</td></tr>
+  <tr class="out"><td>相机 / 玩法 / 存档 / UI</td><td>否</td><td>任何情况下不改（相机 FOV 55 / y=1.50 / z=1.26 / 视线落点 y=1.30 已定稿）</td></tr>
+  <tr class="out"><td>发布 / 上传 / git commit</td><td>否</td><td>全程禁止</td></tr>
+</table>
+
+<div class="pb"></div>
+<h2 style="margin-top:0">3　现状截图与拆解</h2>
+
+<h3>3.1 R1 · 墙面亮度</h3>
+<div class="quote">
+  当前值：<code>miniprogram/pages/kitchen/core/wall-texture.js</code> → <code>material.color.setHex(0xa68ca1)</code>（上一轮门 2 改动，git 可查）。<br>
+  目标值：<code>material.color.setHex(0xffffff)</code>（门 2 之前的原值）。<br>
+  参照基线：12-04 07:59 之前的渲染截图（墙面未压暗时期）。
+</div>
+
+<h3>3.2 R2 · 绿植现状（用户截图）</h3>
+<div class="figrow">
+  <div class="fig">
+    <img src="ref/fix-r2-plant.png" alt="绿植现状">
+    <div class="cap">现状：叶片扁平如剪纸横切面，大小方向过于整齐，无前后层次</div>
+  </div>
+  <div class="fig">
+    <img src="ref/fix-r3-spike.png" alt="桌角尖刺">
+    <div class="cap">R3 现状：桌子左侧桌角下、抽屉左端与左前桌腿之间，深色锥状突出物</div>
+  </div>
+</div>
+<p>R2 成因：现贴图是从参考图抠出的剪影（<code>reference-plant.webp</code>），单层 billboard 平铺，所以叶片全部正对相机、无透视变化。</p>
+
+<h3>3.3 R3 · 桌角尖刺（用户红圈标注）</h3>
+<div class="figrow">
+  <div class="fig">
+    <img src="ref/fix-r3-spike.png" alt="桌角尖刺红圈标注">
+    <div class="cap">用户截图：红圈处为桌面左前角前缘的尖状凸出——该位置本应是门 1 半圆收口的圆头</div>
+  </div>
+  <div class="fig">
+    <img src="ref/fix-r2-plant.png" alt="绿植现状">
+    <div class="cap">R2 现状：叶片扁平如剪纸横切面，大小方向过于整齐，无前后层次</div>
+  </div>
+</div>
+<p><b>R3 成因分析（第一嫌疑）</b>：门 1 收口 <code>counter-front-roundover</code> 的几何是半圆<b>圆柱</b>（<code>CylinderGeometry(radius, radius, bounds.max.x-bounds.min.x, 24, 1, false, -PI/2, PI)</code>）——第 6 参 <code>openEnded=false</code>，<b>两端带半圆端盖</b>，且圆柱长度取的是整块桌板包围盒宽度。端盖是垂直于 X 轴的半圆平面片，在桌面左、右两角会沿前缘竖直面外露一块"尖片"；同时若收口定位用的是 worktop 包围盒（含桌板下沿），圆心可能略偏，视觉上就是桌角多出的尖刺。</p>
+<div class="warn">
+<b>定位纪律（仍要先取证再改）</b>：<br>
+① 用 raycast 从默认机位向红圈区域发射线，列出命中 mesh 名、父级链、几何类型与包围盒，输出 <code>build/r3-raycast.json</code>；<br>
+② 打印 <code>counter-front-roundover</code> 的 <code>userData.sourceBounds</code> 与两端端盖世界坐标，确认尖刺是否就是端盖（对比桌板 <code>oak_worktop</code> 包围盒）；<br>
+③ 若端盖不能完全解释（如尖刺来自桌子 GLB 自带部件），逐 mesh 排查 table 子树并停下报告，不许瞎猜着改。
+</div>
+
+<div class="pb"></div>
+<h2 style="margin-top:0">4　各项施工要求</h2>
+
+<h3>4.1 R1 · 墙面亮度还原</h3>
+<ul>
+  <li>文件白名单：<code>miniprogram/pages/kitchen/core/wall-texture.js</code>。</li>
+  <li>改动：仅 <code>setHex(0xa68ca1)</code> → <code>setHex(0xffffff)</code>。</li>
+  <li>验收：改前改后各截一张默认机位图（<code>build/r1-before.png</code> / <code>build/r1-after.png</code>）；<code>material.color.getHexString()</code> 输出 <code>ffffff</code>；墙面中部同一像素坐标取样，after 明度接近门 2 之前基线；审核 13/13、回归 40/40。</li>
+</ul>
+
+<h3>4.2 R2 · 绿植重新生图并重建</h3>
+<h4>步骤 1 · GPT 聊天页生图（Codex 出提示词后停下等图）</h4>
+<div class="quote">
+  提示词要素（Codex 可润色，要素不得丢，附 <code>docs/ref/style-sheet.png</code> + <code>miniprogram/images/home-bg.jpg</code> 惯例参考图）：<br>
+  · <b>透明背景 PNG</b>，垂吊绿萝（pothos）藤蔓，俯视-侧视混合视角；<br>
+  · 叶片<b>大小、方向、间距随机错落</b>，有前后透视层次（部分侧转、部分背转），不是排成一列的正面叶；<br>
+  · 叶色暖黄绿渐变（亮叶 #D9E3A8 → 深叶 #6E8F4E），藤蔓深绿 #4C6B3A；<br>
+  · 竖向垂落构图，顶部密集、末端稀疏，适合从架子边缘垂下；<br>
+  · 无背景、无花盆、无文字水印，边缘干净利于抠透明。
+</div>
+<p>图片由用户下载后放到 <code>miniprogram/pages/kitchen/images/</code>（临时名 <code>plant-new-raw.png</code>），Codex 用 Pillow 压成 ≤150KB 的 webp 并<b>保留 alpha</b>（方法沿用 mat-milk 流程），定名 <code>reference-plant-v2.webp</code>。</p>
+<h4>步骤 2 · Codex 接入重建</h4>
+<ul>
+  <li>文件白名单：<code>miniprogram/pages/kitchen/core/plant-decor.js</code> + 新贴图文件。</li>
+  <li><b>方案 A（默认）</b>：保留 billboard，换新图并拆 2~3 层平面——层间 z 间距 0.02~0.04m，各层微转 y 角 ±8°、缩放 0.92 / 1.0 / 1.06，产生视差立体感；depthWrite 保持 false，renderOrder 递增。</li>
+  <li><b>方案 B</b>：若新图层次足够，单层换图即可（报告说明选型理由）。</li>
+  <li>位置尺寸沿用现值：中心约 (-1.49, 1.90, -1.46)，高 1.04m，不遮木架与面包柜。</li>
+  <li>验收：左墙近景截图（<code>build/r2-after.png</code>）叶片错落有层次、无剪纸感；贴图 ≤150KB 带 alpha；绿植 draw call ≤3；不遮木架上层与香草；审核 13/13、回归 40/40。</li>
+</ul>
+
+<h3>4.3 R3 · 尖刺修复</h3>
+<ul>
+  <li>定位完成并经用户确认后动手；文件白名单：<code>miniprogram/pages/kitchen/core/scene-kitchen.js</code>（仅 <code>addCounterFrontRoundover</code> 函数附近）。</li>
+  <li>修复方式按定位结果定：<b>收口端盖外露（第一嫌疑）</b> → 半圆柱改为两端各缩进 1mm 且端盖不外露（改 openEnded 会漏出管壁内面，需评估；优先"缩短长度 + 保留端盖"或用 SphereGeometry 端头补圆头），保持前缘半圆收口外观；<b>GLB 部件穿出</b> → 挂载处 visible=false 隐藏或局部位移 ≤5mm；<b>其他</b> → 停下来问。</li>
+  <li>验收：默认机位 + 桌子左前角近景两张截图（<code>build/r3-after-default.png</code> / <code>build/r3-after-left.png</code>）尖刺消失、桌角恢复门 1 圆头；门 1 收口效果不变（近景对比）；全场景 draw call 与 tri 相比门 9 基线不增加；审核 13/13、回归 40/40。</li>
+</ul>
+
+<h2>5　硬指标与禁止事项（沿用上一轮 §10）</h2>
+<table>
+  <tr><th style="width:40%">指标</th><th>要求</th></tr>
+  <tr><td>新增贴图</td><td>单文件 ≤150KB（webp，保留 alpha）</td></tr>
+  <tr><td>新增实时灯</td><td>0（绿植用 MeshBasicMaterial 不加灯）</td></tr>
+  <tr><td>draw call / tri</td><td>绿植 ≤3 次；R3 不增（隐藏/微调只减不增）</td></tr>
+  <tr><td>厨房目录</td><td>保持 &lt;2048KB（当前 1944KB，余量约 100KB，R2 新图注意体积）</td></tr>
+  <tr class="out"><td>禁止</td><td>改相机 / 灯光 / 玩法 / 存档 / UI；删旧贴图；改 GLB 文件本体；本界面生图；发布 / 上传 / commit</td></tr>
+</table>
+
+<h2>6　回报格式（每项必用）</h2>
+<pre>【R? 完成】
+改动文件：
+- path/to/file.js（改了什么，一行一个）
+截图：
+- build/r?-xxx.png（说明每张看什么）
+数值证据：
+- （色值 / 尺寸 / draw call / tri / 文件大小，逐项列）
+与文档偏差：
+- （无就写"无"；有就写"哪条 + 为什么 + 是否需要授权"）
+下一步：
+- （等确认 / 进 R?）</pre>
+
+<div class="note">
+<b>给 Codex 的首条指令（可直接粘贴）：</b><br>
+请先完整阅读 docs/修复-墙面亮度-绿植重建-桌角尖刺-Codex执行说明.html 全文，然后按 §0 协议回复：范围复述（3 项 + 不动清单）、分步计划（R1→R2→R3，含每步改哪个文件）、最多 3 条缺信息问题。先不要改任何文件。
+</div>
+
+</body>
+</html>

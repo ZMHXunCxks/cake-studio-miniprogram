@@ -14,7 +14,7 @@ async function applyWallTexture(page, url) {
     const img = await loadCanvasImage(canvas, url)
     if (!current()) return false
     if (!(img.width > 0 && img.height > 0)) throw new Error('后墙图片尺寸无效')
-    const scale = Math.min(1, 1536 / Math.max(img.width, img.height))
+    const scale = Math.min(1, 2048 / Math.max(img.width, img.height))
     canvas.width = Math.max(1, Math.round(img.width * scale))
     canvas.height = Math.max(1, Math.round(img.height * scale))
     canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)

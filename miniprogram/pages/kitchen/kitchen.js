@@ -5,52 +5,76 @@ const { loadKitchenAssets } = require('./core/kitchen-assets.js')
 //       → 入模 → 烤胚 → 装花嘴 → 抹面(D6-8) → 挤花 → 装饰 → 写字
 const THREE = require('./libs/three.js')
 const adapter = require('./core/gl-adapter.js')
-const { buildKitchen, COUNTER_TOP } = require('./core/scene-kitchen.js')
+const { buildKitchen, COUNTER_TOP, COUNTER_Z, addCounterFrontRoundover } = require('./core/scene-kitchen.js')
 const { applyDecor, decorView, loadDecorTextures } = require('./core/scene-decor.js')
 const { CREAM_COLORS, WISH_INKS, WISH_BOARDS, BASE_FRUITS, CATALOG, getItem, fillingItems, ownedItems, stockCount } = require('../../core/catalog.js')
 const { updateBowlFill } = require('./core/bowl-fill.js')
 const orders = require('../../core/orders.js')
 const storage = require('../../core/storage.js')
-const { ART_LAYOUT } = require('../../core/decor-positions.js')
+const { ART_LAYOUT, artTransform, canPlaceArt } = require('../../core/decor-positions.js')
 const { disposeScene } = require('./core/dispose-scene.js')
-const { loadFruitAtlas } = require('./core/fruit-models.js')
+const { loadFruitAtlas, createFruitModel } = require('./core/fruit-models.js')
+const { applyFloorTexture } = require('./core/bakery-room.js')
 const { disposeWallTexture, applyWallTexture } = require('./core/wall-texture.js')
 const { addSunPatch, addWallGlow } = require('./core/light-patch.js')
+const { wallPointFromTouch } = require('./core/wall-hit.js')
 const { buildEnvironment } = require('./core/environment-map.js')
 const { addPlant } = require('./core/plant-decor.js')
+const { loadWoodMaterial, loadKraftMaterial, unifyMaterials, attachShelfLabels } = require('./core/material-kit.js')
 
 const CAKE_PHASE = /^(slice|fill[12]|coat|pipe$|deco$|write$|result$)/
 const BOWL_PHASE = /^(separate|yolkMix|whip|foldReady|fold)$/
 const PITCH_MIN = -.86
 const PITCH_MAX = .60
+// 全屋视角：相机停在屋内前右角高处，看向对角。房间范围 x∈[-2.6,2.6]、z∈[-1.5,3.1]、y∈[0,2.85]，
+// 机位留在屋内；转动时走原地环视（不设 workOrbit），因此镜头不会穿墙。
+const ROOM_VIEW_HOME = new THREE.Vector3(2.0, 2.3, 2.6)
+const ROOM_VIEW_TARGET = new THREE.Vector3(-0.8, 1.0, -0.6)
 const TOUCH_TAP_SLOP = 12
+// R11：按住连挤的间隔。手指按住顶面不动时，按这个间隔自动挤出下一朵。
+const PIPE_HOLD_MS = 210
 
 const RAW_SPONGE = 0xf2e2bd
 const BAKED_SPONGE = 0xe0aa5e
-const OVEN_DARK = 0x8a4418
+const OVEN_DARK = 0x1c0e07
+// R6 烤箱灯光渐变的两端颜色。炉内发光与状态灯各自一组，烘烤时从暗端插值到亮端。
+// 第三轮：原暗端 0x8a4418 本身就偏亮，亮端又隔着一层深色门玻璃，实测「亮了看不出来」。
+// 暗端压到近黑、亮端提到暖白，并让门玻璃同步变通透、门外加光晕、台面加暖光斑。
+const OVEN_GLOW_DARK = new THREE.Color(OVEN_DARK)
+const OVEN_GLOW_LIT = new THREE.Color(0xffe2a6)
+const OVEN_LAMP_DARK = new THREE.Color(0x5c584e)
+const OVEN_LAMP_LIT = new THREE.Color(0xffb52e)
+// 门玻璃：暗态几乎不透明（挡住炉内），亮态接近全透，炉内暖光才能真的透出来。
+const OVEN_GLASS_OPACITY_DARK = .38
+const OVEN_GLASS_OPACITY_LIT = .06
+// 门光晕 / 台面暖光斑的最大不透明度（加色混合，只在烘烤时出现）
+const OVEN_HALO_OPACITY = .62
+const OVEN_POOL_OPACITY = .42
+// 烘烤总时长（10 次 × 500ms），灯光渐变与它同步，避免独立定时器造成不同步。
+const BAKE_MS = 5000
+const OVEN_FADE_MS = 900
 const STIR_TARGET = Math.PI * 4
 const DEFOAM_SPEED = 9
+// R1/R3：单枚鸡蛋按 50g 折算到秤读数。配方目标值与容差仍按「枚」计数，不改。
+const EGG_GRAMS = 50
 
 const RECIPE = [
-  { key: 'flour', name: '面粉', target: 120, tol: 10, rate: 36, unit: 'g' },
+  { key: 'flour', name: '低筋面粉', target: 120, tol: 10, rate: 36, unit: 'g' },
+  { key: 'sugar', name: '细砂糖', target: 60, tol: 6, rate: 30, unit: 'g' },
   { key: 'milk', name: '牛奶', target: 60, tol: 6, rate: 30, unit: 'g' },
   { key: 'oil', name: '玉米油', target: 40, tol: 4, rate: 24, unit: 'g' },
   { key: 'eggs', name: '鸡蛋', target: 4, tol: 0, rate: 0, unit: '枚' }
 ]
 
-// 包装上的名称贴图：底色与包装协调、文字高对比
-const PACKAGE_LABELS = {
-  flour: { text: '面粉', bg: '#f7f1e3', fg: '#7a4a21', w: 0.06, h: 0.032, pos: [0, 0.06, 0.026] },
-  milk: { text: '牛奶', bg: '#2f6fb2', fg: '#ffffff', w: 0.042, h: 0.03, pos: [0, 0.052, 0.026] },
-  oil: { text: '玉米油', bg: '#f2c14e', fg: '#5a3a12', w: 0.042, h: 0.026, pos: [0, 0.055, 0.028] },
-  eggs: { text: '鸡蛋', bg: '#f3e6cf', fg: '#6b4a2a', w: 0.06, h: 0.024, pos: [0, 0.03, 0.034] }
-}
+// 包装上的名称贴图由 core/material-kit.js 的 attachShelfLabels 负责（按包围盒贴正面），
+// 这里不再保留写死坐标的第二套标签数据。
 
-const STREAM_COLORS = { flour: 0xfbf6ec, milk: 0xfdf8ee, oil: 0xe8b73c }
+const STREAM_COLORS = { flour: 0xfbf6ec, sugar: 0xffffff, milk: 0xfdf8ee, oil: 0xe8b73c }
 
 // 每种包装的"开口"局部坐标：料必须从这里出来，而不是从包装底部
 const MOUTH_LOCAL = {
   flour: new THREE.Vector3(0, 0.132, 0),
+  sugar: new THREE.Vector3(0, 0.104, 0),
   milk: new THREE.Vector3(0, 0.128, 0),
   oil: new THREE.Vector3(0, 0.122, 0)
 }
@@ -66,8 +90,13 @@ const PHASE_CUES = {
   coatPipe: '外层抹面', coatSpread: '外层抹面', pipe: '挤奶油花', deco: '摆顶饰', write: '写祝福', result: '交单'
 }
 const STIR_PHASES = ['yolkMix', 'whip', 'fold']
-const PHASE_FADE_MS = 300
 const PHASE_CAMERA_MS = 1200
+// 第四轮任务四：临时触摸诊断开关（排查「第二层夹心不能挤奶油」）。
+// 排查完成后必须整体删除：本常量、noteDebug 方法、data.debugLine 字段、
+// wxml 里的 .debug-line 节点与样式、以及各触摸入口的 noteDebug 调用。
+const DEBUG_TOUCH = true
+// 任务二：模具内面糊液面上涨时，生胚高度（实测 0.155m），用于算液柱落点。
+const BATTER_CAKE_H = .155
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v))
@@ -79,6 +108,28 @@ const VALID_PHASES = ['weigh', 'separate', 'yolkMix', 'whip', 'foldReady', 'fold
   'bake', 'baking', 'nozzlePlace', 'nozzleScrew', 'slice',
   'fill1Pipe', 'fill1Spread', 'fill1Fruit', 'fill2Pipe', 'fill2Spread', 'fill2Fruit',
   'coatPipe', 'coatSpread', 'pipe', 'deco', 'write', 'result']
+
+// 断点恢复重建夹心材料时用的落点。存档只保存每层每种材料的数量，不保存摆放坐标，
+// 所以恢复时按同心环确定性排布：环半径 0.0235、每环 6×环数 个点，
+// 保证任意两件间距 ≥ 0.023（placeFruit 的防重叠阈值）且都在 0.14 半径内。
+const FILLING_RING_STEP = 0.0235
+const FILLING_RING_COUNT = 5
+const FILLING_SLOT_COUNT = 1 + 3 * FILLING_RING_COUNT * (FILLING_RING_COUNT + 1)
+const FILLING_REST_Y = -0.0032 // 光滑奶油面相对水果组的高度 -0.002，再减去 placeFruit 的 0.0012 嵌入
+
+function fillingSlot(index) {
+  if (index <= 0) return [0, 0]
+  let ring = 1
+  let used = 1
+  while (ring <= FILLING_RING_COUNT && used + 6 * ring <= index) {
+    used += 6 * ring
+    ring++
+  }
+  const perRing = 6 * ring
+  const angle = ((index - used) / perRing) * Math.PI * 2
+  const radius = FILLING_RING_STEP * ring
+  return [Math.cos(angle) * radius, Math.sin(angle) * radius]
+}
 
 function isValidOrder(o) {
   return !!o && typeof o === 'object' &&
@@ -102,6 +153,22 @@ function isValidCheckpoint(cp) {
 
 function freshRecipe() {
   return RECIPE.map((r) => Object.assign({}, r, { poured: 0, confirmed: false }))
+}
+
+// 旧存档兼容：N7 之前只有 4 种材料（无细砂糖）。恢复时按 RECIPE 补齐缺失项，
+// 缺失项视为未称（poured 0 / confirmed false），这样旧存档若仍停在称料阶段，
+// 玩家会把缺的糖称完；已过称料阶段的旧存档不会被追认，也不会改动评分。
+function normalizeRecipe(recipe) {
+  const source = Array.isArray(recipe) ? recipe.filter(item => item && typeof item.key === 'string') : []
+  const known = new Map(source.map(item => [item.key, item]))
+  return RECIPE.map((base) => {
+    const saved = known.get(base.key)
+    if (!saved) return Object.assign({}, base, { poured: 0, confirmed: false })
+    return Object.assign({}, base, {
+      poured: Number.isFinite(saved.poured) ? saved.poured : 0,
+      confirmed: saved.confirmed === true
+    })
+  })
 }
 
 function buildStages(phase) {
@@ -129,6 +196,17 @@ function whipStageText(p) {
   if (p < 80) return '湿性发泡（提起有弯钩）'
   return '硬性发泡（直立尖角，可以拌了）'
 }
+
+// N7 蛋白分三次加糖：鱼眼泡 / 细腻 / 湿性 三个节点各撒一次。
+// 返回已撒的次数（0~3），用于驱动蛋白碗里糖堆的减少。
+const SUGAR_NODES = [25, 55, 80]
+function sugarAdditions(p) {
+  return SUGAR_NODES.filter(node => p >= node).length
+}
+
+// N7 油奶乳化：后蛋法要求玉米油 + 牛奶先搅到乳化（发白、不分层），再加蛋黄和面粉。
+// 搅拌进度低于此值时只显示油奶两样，超过后蛋黄糊成形。
+const EMULSIFY_UNTIL = 34
 
 function pourFeedback(item) {
   if (!item || item.poured <= 0) return { text: '还没开始倒', cls: '' }
@@ -167,6 +245,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     eggsLeft: 4,
     stirProgress: 0,
     whipStage: '',
+    sugarNote: '',
+    preheating: false,
+    cooling: false,
     defoam: 0,
     bakeProgress: 0,
     spreadProgress: 0,
@@ -189,9 +270,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     wishInks: WISH_INKS,
     wishBoards: WISH_BOARDS,
     decorPanelOpen: false,
-    decorPlacementKey: '',
+    decorPlacementKey: '', decorMiddleView: false,
     orderDetailsOpen: false, scoreDetailsOpen: false, deductionSummary: '',
-    pendingMaterial: null, transitionTitle: '', transitionFrom: '', transitionStage: '', paperZoom: false, paperVisible: false, orderBackdrop: '', paperTransform: 'none',
+    pendingMaterial: null, debugLine: '', paperZoom: false, paperVisible: false, orderBackdrop: '', paperTransform: 'none',
     environmentOptions: [],
     score: 0, scoreDetails: [], rewardReason: '', missingCost: 0, missingNames: '',
     stars: 0,
@@ -200,6 +281,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     totalCoins: 0,
     level: 1,
     leveledUp: false,
+    // 完成弹窗：resultModalOpen 控制「恭喜」弹窗，admireMode 为关闭后的欣赏模式。
+    // resultBackdrop 是弹窗期间顶替原生 canvas 的截帧背景（原生 canvas 层级高于普通 view，会盖住弹窗卡片）
+    resultModalOpen: false, resultModalLeaving: false, admireMode: false, resultBackdrop: '',
     order: null,
     isDevtools: false,
     creamColor: 'white',
@@ -220,43 +304,37 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         this.resizeCanvas(true).catch(error => console.warn('换步后恢复画布尺寸失败', error))
       })
     }
-    const previous = from || PHASE_CUES[this.data.phase]
     const next = PHASE_CUES[patch.phase]
-    const folding = this.data.phase === 'foldReady' && patch.phase === 'fold'
-    const tightening = this.data.phase === 'nozzlePlace' && patch.phase === 'nozzleScrew'
-    if (!next || (next === previous && !folding && !tightening) || !this.data.ready || this._hidden) return this.setData(patch)
+    // 只要阶段真的变了就播镜头动作。子步骤（切片 → 夹第一层奶油等）两边的工序标题相同，
+    // 以前按标题名判断会被当成“没换阶段”直接 setData，面板一换、画布高度瞬间变化，看起来就是跳。
+    // 唯一例外：开始烘烤（bake → baking）面板不变，镜头也不用动。
+    const samePhase = !patch.phase || patch.phase === this.data.phase
+    if (!next || samePhase || patch.phase === 'baking' || !this.data.ready || this._hidden) return this.setData(patch)
     this.onTouchEnd({ type: 'touchcancel' })
     this.stopPour()
-    const change = this.phaseTransition = { patch, committed: false }
-    const reveal = () => {
+    // 不弹全屏过渡卡片：直接换阶段，镜头平滑移过去。
+    // 画布高度变化本轮不做处理（用户要求保持现状），因此面板高度变化仍会直接改变画布高度。
+    const change = this.phaseTransition = { patch, committed: true }
+    this.setData(patch, () => {
       if (this.phaseTransition !== change || this._disposed) return
-      this.setData({ transitionStage: 'in' })
-      this.transitionTimer = setTimeout(() => this.finishPhaseTransition(), PHASE_FADE_MS)
-    }
-    if (tightening) {
-      change.committed = true
-      this.setData({ ...patch, transitionTitle: next, transitionStage: 'in' })
-      this.transitionTimer = setTimeout(() => this.finishPhaseTransition(), PHASE_FADE_MS)
-      return
-    }
-    this.setData({ transitionFrom: folding ? '蛋白霜已就绪' : (from || previous + '完成'), transitionTitle: next, transitionStage: 'out' })
-    this.transitionTimer = setTimeout(() => {
-      if (this.phaseTransition !== change || this._disposed) return
-      change.committed = true
-      this.setData({ ...patch, transitionStage: 'moving' }, () => {
+      const settle = () => {
         if (this.phaseTransition !== change || this._disposed) return
-        this.resizeCanvas(true).then(() => {
-          if (this.phaseTransition !== change || this._disposed) return
-          this.frameWork(true, PHASE_CAMERA_MS)
-          if (patch.phase === 'nozzlePlace') this.initAssembly().catch(() => {})
-          this.transitionTimer = setTimeout(reveal, PHASE_CAMERA_MS)
-        }).catch(error => {
-          console.warn('换步后测量画布失败', error)
-          this.frameWork(true, PHASE_CAMERA_MS)
-          this.transitionTimer = setTimeout(reveal, PHASE_CAMERA_MS)
-        })
+        this.frameWork(true, PHASE_CAMERA_MS)
+        if (patch.phase === 'nozzlePlace') this.initAssembly().catch(() => {})
+        this.transitionTimer = setTimeout(() => this.finishPhaseTransition(), PHASE_CAMERA_MS)
+      }
+      this.resizeCanvas(true).then(settle).catch(error => {
+        console.warn('换步后测量画布失败', error)
+        settle()
       })
-    }, PHASE_FADE_MS)
+    })
+  },
+
+  // 过渡播完后再执行。有的步骤要等新阶段真正生效才能继续，
+  // 比如本层没有夹心要求时抹平后要立刻盖下一层——过渡期间阶段还没换，直接调会被守卫拦掉。
+  afterTransition(fn) {
+    if (!this.phaseTransition) return fn()
+    this._afterTransition = fn
   },
 
   finishPhaseTransition(commit = true) {
@@ -264,7 +342,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const change = this.phaseTransition
     this.phaseTransition = null
     if (this._disposed) return
-    this.setData({ ...(commit && change && !change.committed ? change.patch : {}), transitionTitle: '', transitionStage: '' })
+    const after = this._afterTransition
+    this._afterTransition = null
+    this.setData({ ...(commit && change && !change.committed ? change.patch : {}) }, () => {
+      if (commit && after && !this._disposed) after()
+    })
   },
 
   onOpenOrder() {
@@ -404,6 +486,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       assets.install(ctx)
       this.contactShadows=ctx.contactShadows
       this.scene = ctx.scene
+      // 统一木纹：架子与抽屉内芯换成 GPT 生成的贴图
+      this.unifiedCount = await unifyMaterials(this, ctx.scene)
+      addCounterFrontRoundover(THREE, ctx.scene)
+      this.labelCount = await attachShelfLabels(this, ctx.ingredients, THREE)
       // 环境反射：让玻璃、陶瓷、金属获得高光与反射
       if (this.webglRenderer) {
         this.envMap = buildEnvironment(this.webglRenderer)
@@ -419,6 +505,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.cakeFallbackMap = ctx.cakeFallbackMap
       this.remainder = ctx.remainder
       this.pan = ctx.pan
+      this.panBottom = ctx.panBottom
       this.bowlA = ctx.bowlA
       this.bowlB = ctx.bowlB
       this.whisk = ctx.whisk
@@ -465,15 +552,17 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.camera.updateMatrixWorld()
       this.canvasRect = rect
       // 镜头尺寸和朝向确定后再排布后墙，图片加载失败保留原墙。
-      applyWallTexture(this, '/pages/kitchen/images/bakery-walls-v2.jpg')
+      await applyFloorTexture(this, THREE)
+      if (this._disposed) return
+      applyWallTexture(this, '/pages/kitchen/images/bakery-walls-v3.webp')
       // 桌面窗光斑：独立叠加层，保证固定视角下可见
-      this.sunPatch = addSunPatch(this.scene, COUNTER_TOP + 0.006)
+      this.sunPatch = addSunPatch(this.scene, COUNTER_TOP + 0.006, COUNTER_Z)
       this.wallGlow = addWallGlow(this.scene, 4.4, 2.65, -1.497)
       addPlant(this).then((plant) => {
         if (plant && !this._disposed) this.plantDecor = plant
         else if (plant) plant.dispose()
       })
-      loadFruitAtlas(this)
+      this.fruitAtlasReady = loadFruitAtlas(this)
       loadDecorTextures(this, THREE)
 
       this.bowlA.contents.yolks.children.forEach((y) => { y.visible = false })
@@ -528,47 +617,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.startRenderLoop()
 
       // 包装名称贴图：用 2D canvas 画字，再贴到包装正面
-      this.attachPackageLabels()
+      // 标签牌暂时停用：GLB 外壳自带形状，贴片会和曲面错位，先靠 HUD 区分原料
       if (this.checkpoint) await this.restoreCheckpoint()
       if (!this._disposed && this.data.phase === 'weigh') this.advancePhase({ phase: 'weigh' }, '蛋糕胚 · 圆形戚风')
     } catch (err) {
       if (!this._disposed) this.setData({ error: (err && err.message) ? err.message : String(err) })
-    }
-  },
-
-  async attachPackageLabels() {
-    const keys = Object.keys(PACKAGE_LABELS)
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i]
-      try {
-        const canvas = await this.getCanvas('#tex-' + key)
-        if (this._disposed) return
-        const style = PACKAGE_LABELS[key]
-        canvas.width = 256
-        canvas.height = 128
-        const ctx = canvas.getContext('2d')
-        ctx.fillStyle = style.bg
-        ctx.fillRect(0, 0, 256, 128)
-        ctx.strokeStyle = style.fg
-        ctx.lineWidth = 5
-        ctx.strokeRect(10, 10, 236, 108)
-        ctx.fillStyle = style.fg
-        ctx.font = 'bold 58px sans-serif'
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(style.text, 128, 66)
-
-        const texture = new THREE.CanvasTexture(canvas)
-        if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace
-        const label = new THREE.Mesh(
-          new THREE.PlaneGeometry(style.w, style.h),
-          new THREE.MeshBasicMaterial({ map: texture, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
-        )
-        label.position.set(style.pos[0], style.pos[1], style.pos[2] + 0.0015)
-        this.ingredients.items[key].add(label)
-      } catch (e) {
-        // 单个标签失败不影响主流程
-      }
     }
   },
 
@@ -608,7 +661,12 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     this.advanceCamera(Date.now())
+    this.advanceDecorDrag(Date.now())
     this.advanceStirMotion(Date.now())
+    this.advanceOvenGlow(Date.now())
+    this.advanceEggFlights(Date.now())
+    this.advancePourIntoPan(Date.now())
+    this.advanceOvenAnim(Date.now())
     // 挤奶油/抹平时转盘慢转（真实抹面也是边转台边抹，背面才能涂到）；
     // 空闲时稍快，方便观赏；画圈搅拌时停住。
     if (!this.isStirPhase()) {
@@ -678,6 +736,20 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     if (this.creamStroke) this.advanceCreamStroke(Date.now())
+    // R11：按住连挤。手指按住顶面不动时，按 PIPE_HOLD_MS 间隔自动挤出下一朵：
+    // 正下方被上一朵占住就由 findNearbySpot 在手指周围找最近空位；周围都满了才停。
+    if (this.pipeHold && this.data.phase === 'pipe') {
+      const now = Date.now()
+      if (now >= this.pipeHold.next) {
+        this.pipeHold.next = now + PIPE_HOLD_MS
+        const g = this.gesture
+        const at = g && g.kind === 'pipeHold' && g.last ? g.last : this.pipeHold
+        if (this.finishingTouch({ x: at.x, y: at.y }, true) === 'full') {
+          this.pipeHold = null
+          wx.showToast({ title: '这一圈挤满了，挪个位置继续', icon: 'none' })
+        }
+      }
+    }
     if (this.pipeMotion) this.advanceRosette(Date.now())
     else if (this.pipeQueue && this.pipeQueue.length) this.startRosette(Date.now())
 
@@ -741,11 +813,16 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   syncWeighPanel(item, extra) {
     const fb = pourFeedback(item)
+    // R1：读数区始终显示重量（克）。鸡蛋按 EGG_GRAMS 折算，避免「枚」这种非重量读数。
+    const grams = item.unit === '枚' ? item.poured * EGG_GRAMS : item.poured
+    const targetGrams = item.unit === '枚' ? item.target * EGG_GRAMS : item.target
     this.setData(Object.assign({
       currentTarget: item.target,
       currentUnit: item.unit,
       currentConfirmed: item.confirmed,
-      scaleWeight: Math.round(item.poured * 10) / 10,
+      scaleWeight: Math.round(grams * 10) / 10,
+      scaleTargetGrams: Math.round(targetGrams * 10) / 10,
+      scaleIsEgg: item.unit === '枚',
       feedbackText: fb.text,
       feedbackCls: fb.cls
     }, extra || {}))
@@ -818,6 +895,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   workView() {
+    // 任务二：入模动画期间强制回默认机位（碗和模具都在画面里）。
+    if (this._defaultView) return null
+    // 任务三：入炉/出炉期间只把镜头转向烤箱门，不拉近。
+    if (this._ovenFocus && this.oven && this.oven.group) {
+      const target = this.oven.group.localToWorld(new THREE.Vector3(0, .125, .185))
+      return { target, lookOnly: true }
+    }
     const phase = this.data.phase
     if (CAKE_PHASE.test(phase)) {
       const target = this.cake.getWorldPosition(new THREE.Vector3())
@@ -844,11 +928,35 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       target.y += .051
       return { target, span: .48, phi: .85, pitchLimits: [.37, 1.06], yawLimit: .85, minRadius: .55 }
     }
+    if (phase === 'weigh') {
+      // 备料称料：机位不动，只把镜头转向秤上的蛋黄糊碗，不放大。
+      // 这一步所有原料都倒进秤上的碗，默认朝向里碗在画面左边缘，看不清倒料和秤。
+      const target = this.bowlA.group.getWorldPosition(new THREE.Vector3())
+      target.y += .051
+      return { target, lookOnly: true }
+    }
+    if (phase === 'nozzlePlace' || phase === 'nozzleScrew') {
+      // 装花嘴：机位不动，只把镜头转向裱花袋和花嘴那一侧，不放大。
+      // 花嘴从右侧台面飞进袋口，默认朝向里它们在画面右边缘，看不清对位。
+      const bag = this.bag.getWorldPosition(new THREE.Vector3())
+      const nozzle = this.nozzle.getWorldPosition(new THREE.Vector3())
+      const target = bag.add(nozzle).multiplyScalar(.5)
+      target.y += .03
+      return { target, lookOnly: true }
+    }
     return null
   },
 
   frameWork(animate, duration = PHASE_CAMERA_MS) {
     if (!this.camera) return
+    if (this.data.decorPanelOpen && this.data.decorMiddleView) {
+      this.workOrbit = this.cameraMove = null
+      this.viewHome = new THREE.Vector3(0, 1.45, .8)
+      this.camera.position.copy(this.viewHome)
+      this.cameraPhase = this.data.phase
+      this.camera.updateMatrixWorld()
+      return
+    }
     this.workOrbit = null
     this.viewHome = this.cameraHome
     const view = this.data.decorPanelOpen ? null : this.workView()
@@ -859,6 +967,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       position.copy(preview.position)
       this.viewHome = position.clone()
       rotation.setFromRotationMatrix(new THREE.Matrix4().lookAt(position, preview.target, this.camera.up))
+    } else if (view && view.lookOnly) {
+      // 只转镜头、不动机位（不放大），朝向目标点
+      rotation.setFromRotationMatrix(new THREE.Matrix4().lookAt(position, view.target, this.camera.up))
     } else if (view) {
       const fit = view.span / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)))
       const radius = Math.max(view.minRadius, fit / Math.min(1, this.camera.aspect))
@@ -881,7 +992,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   advanceCamera(now) {
-    if (this.data.transitionStage === 'out') return
     if (this.cameraPhase !== this.data.phase) {
       this.frameWork(true)
       if (this.cameraPhase === 'nozzlePlace') this.initAssembly().catch(() => {})
@@ -945,11 +1055,74 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     wx.showToast({ title: '已倒掉，重新称这份', icon: 'none' })
   },
 
+  // R3：备料阶段把鸡蛋从货架蛋托拿到碗边（可见动作），磕蛋仍在分蛋阶段。
+  // 鸡蛋落到碗 A 旁边并排摆放；这一步不改 eggsLeft，磕蛋才递减。
   onAddEgg() {
     const item = this.currentItem()
     if (!item || item.unit !== '枚' || item.confirmed) return
+    if (item.poured >= 8) return
     item.poured = Math.min(item.poured + 1, 8)
     this.syncWeighPanel(item)
+    this.flyEggToBowl(item.poured - 1)
+  },
+
+  // R3：单枚鸡蛋从蛋托飞到碗边的动画。飞行中鸡蛋脱离蛋托父节点，
+  // 落到台面后挂在碗 A 的父节点下，方便磕蛋阶段逐枚取用。
+  flyEggToBowl(index) {
+    const eggs = this.ingredients && this.ingredients.eggMeshes
+    if (!eggs || !eggs[index]) return
+    if (this.eggFlights) for (const f of this.eggFlights) if (f.index === index) return
+    const egg = eggs[index]
+    const tray = this.ingredients.items.eggs
+    const scene = this.scene
+    // 起点：蛋托里的世界坐标；终点：碗 A 右前方空台面上，按序号并排。
+    // 落点经过实测筛选：碗左前方（x-0.12）投影到屏幕 x≈37，贴着画面左边缘出画；
+    // 碗右前方紧邻处（x+0.13）投影到 x≈163，但那里是电子秤支架，鸡蛋被支架挡住大半；
+    // 最终取 x+0.40 / z+0.52，投影到屏幕 x≈252–376、y≈711，落在电子秤支架右下方的空台面，
+    // 4 枚并排都在画面内，且不被碗 B 与秤支架遮挡。
+    // 高度不能沿用碗的 y：碗 A 在秤上（y≈0.932），而台面在 COUNTER_TOP=0.9，
+    // 鸡蛋半径约 0.021×1.855≈0.039，直接用碗的 y 会让鸡蛋有一半埋在台面下看不见。
+    // 所以落点 y 取「台面 + 鸡蛋自身半径」，让鸡蛋立在台面上。
+    egg.updateMatrixWorld(true)
+    const from = egg.getWorldPosition(new THREE.Vector3())
+    const bowlPos = this.bowlA.group.position
+    egg.geometry.computeBoundingSphere()
+    const eggRadius = (egg.geometry.boundingSphere ? egg.geometry.boundingSphere.radius : .021) * egg.scale.y
+    const to = new THREE.Vector3(
+      bowlPos.x + .40 + index * .06,
+      COUNTER_TOP + eggRadius,
+      bowlPos.z + .52)
+    scene.attach(egg)
+    this.eggFlights = this.eggFlights || []
+    this.eggFlights.push({ index, egg, tray, from, to, start: Date.now(), duration: 620 })
+  },
+
+  // R3：推进鸡蛋飞行。每帧调用；落定后把鸡蛋挂到场景下并保持可见。
+  advanceEggFlights(now) {
+    const list = this.eggFlights
+    if (!list || !list.length) return
+    for (let i = list.length - 1; i >= 0; i--) {
+      const f = list[i]
+      const t = Math.min(1, (now - f.start) / f.duration)
+      const ease = t * t * (3 - 2 * t)
+      // 抛物线：水平匀速插值，垂直加一个上抛弧度
+      f.egg.position.lerpVectors(f.from, f.to, ease)
+      f.egg.position.y += Math.sin(t * Math.PI) * .16
+      if (t >= 1) {
+        f.egg.position.copy(f.to)
+        f.egg.rotation.set(0, 0, 0)
+        list.splice(i, 1)
+      }
+    }
+  },
+
+  // R3：磕蛋时把碗边的鸡蛋用掉（隐藏），并让秤读数变化。
+  consumeBowlEgg(index) {
+    const eggs = this.ingredients && this.ingredients.eggMeshes
+    if (!eggs || !eggs[index]) return
+    eggs[index].visible = false
+    const item = this.data.recipe.find((r) => r.key === 'eggs')
+    if (item && this.data.phase === 'weigh') this.syncWeighPanel(item)
   },
 
   onConfirmIngredient() {
@@ -1001,7 +1174,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   // ---------- 分蛋 ----------
   onSeparateTap() {
-    if (this.data.transitionTitle || this.data.phase !== 'separate') return
+    if (this.data.phase !== 'separate') return
     const index = 4 - this.data.eggsLeft
     if (index >= 4) return
 
@@ -1012,6 +1185,12 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
     const eggsLeft = this.data.eggsLeft - 1
     const done = eggsLeft === 0
+    // R3：磕蛋时秤读数变化——已磕枚数 × 50g，与磕蛋动作同步。
+    const eggItem = this.data.recipe.find((r) => r.key === 'eggs')
+    if (eggItem) {
+      eggItem.poured = Math.max(0, eggItem.poured - 1)
+      this.syncWeighPanel(eggItem)
+    }
     this.stirAngle = 0
     this.advancePhase({
       eggsLeft,
@@ -1019,9 +1198,28 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       subStep: done ? 3 : 2,
       stirProgress: 0,
       tip: done
-        ? '分蛋完成。在屏幕上画圈，把蛋黄、牛奶、油和面粉拌成均匀蛋黄糊'
+        ? '分蛋完成，糖已分到两个碗。先在屏幕上画圈，把玉米油和牛奶搅到乳化（发白、不分层）'
         : '这枚分好了，再磕一枚。'
     })
+    // N7 分糖：称好的细砂糖按工艺分成两份，蛋黄糊一份、蛋白霜一份
+    if (done) {
+      this.splitSugar()
+      // R4：进入拌蛋黄糊时把过渡重置到起点（纯油奶、不透明），避免沿用上一轮残留。
+      this.blendYolkBatter(0)
+    }
+  },
+
+  // N7 分糖：称料时糖落在蛋黄碗；分蛋完成后把蛋白用的一份挪到蛋白碗。
+  // 只是表现层，不改存档结构。
+  splitSugar() {
+    const from = this.bowlA.contents.sugar
+    const to = this.bowlB.contents.sugar
+    if (!from || !to) return
+    from.scale.set(.62, .3, .62)   // 蛋黄糊留约三分之一
+    from.position.set(.012, .026, .012)
+    to.visible = true
+    to.scale.set(1, to.userData.fullScale, 1)
+    this._sugarUsed = 0
   },
 
   // ---------- 画圈搅拌 ----------
@@ -1044,7 +1242,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   addStirProgress(delta, radius, dt) {
-    if (this.data.transitionTitle || radius < 24 || delta > 1.2 || delta <= 0) return
+    // 任务二：入模动画期间阶段仍是 fold，必须屏蔽搅拌，否则会再次触发「翻拌完成」。
+    if (this._pouring) return
+    if (radius < 24 || delta > 1.2 || delta <= 0) return
 
     if (this.data.phase === 'fold') {
       const speed = (delta / Math.max(dt, 1)) * 1000
@@ -1075,7 +1275,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   updateStirVisual(p) {
-    if (this.data.phase === 'yolkMix' && p >= 15) this.showYolkBatter()
+    // R4：油奶乳化改为连续过渡。原先在 EMULSIFY_UNTIL 处硬切换显隐，
+    // 观感是「一下就变」。现在油奶层与蛋黄糊按进度交叉淡入，颜色、液面同步插值。
+    if (this.data.phase === 'yolkMix') {
+      this.blendYolkBatter(p)
+    }
     if (this.data.phase === 'whip') {
       const foam = this.bowlB.contents.foam
       this.bowlB.contents.whites.visible = false
@@ -1085,13 +1289,69 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       const stiffness = Math.max(0, Math.min(1, (p - 54) / 46))
       this.bowlB.contents.peaks.visible = stiffness > 0
       this.bowlB.contents.peaks.scale.y = stiffness
+      this.updateSugarPile(p)
+    }
+  },
+
+  // R4：油奶 → 蛋黄糊的连续过渡。t 从 0（纯油奶）到 1（纯蛋黄糊），
+  // 过渡区间跨 EMULSIFY_UNTIL 前后，避免 0% 就有蛋黄糊、也避免 100% 才突然成形。
+  blendYolkBatter(p) {
+    const contents = this.bowlA.contents
+    const SPAN = 26
+    const t = Math.max(0, Math.min(1, (p - (EMULSIFY_UNTIL - SPAN / 2)) / SPAN))
+    const ease = t * t * (3 - 2 * t)
+    // 油奶层随进度淡出：先降不透明度，再整体隐藏
+    for (const key of ['milk', 'oil']) {
+      const mesh = contents[key]
+      if (!mesh) continue
+      mesh.visible = ease < 1
+      if (mesh.material) {
+        mesh.material.transparent = ease > 0
+        mesh.material.opacity = 1 - ease
+      }
+    }
+    // 面粉、糖、蛋黄在过渡前不出现；进入过渡后随蛋黄糊一起显现
+    for (const key of ['flour', 'sugar', 'yolks']) if (contents[key]) contents[key].visible = false
+    const batter = contents.yolkBatter
+    if (batter) {
+      batter.visible = ease > 0
+      if (batter.material) {
+        batter.material.transparent = ease < 1
+        batter.material.opacity = ease
+      }
+      // 液面随进度缓慢上升，由玩家搅动驱动
+      if (batter.userData.fill) updateBowlFill(batter, .032 + ease * .016)
+    }
+  },
+
+  // N7 油奶乳化阶段：只留玉米油与牛奶，面粉与蛋黄先不出现
+  showEmulsion() {
+    const contents = this.bowlA.contents
+    for (const key of ['flour', 'sugar', 'yolks', 'yolkBatter']) if (contents[key]) contents[key].visible = false
+    contents.milk.visible = true
+    contents.oil.visible = true
+  },
+
+  // N7 蛋白分三次加糖：每过一个节点，蛋白碗里的糖堆少一截，并提示一次
+  updateSugarPile(p) {
+    const pile = this.bowlB.contents.sugar
+    if (!pile) return
+    const used = sugarAdditions(p)
+    const remaining = (3 - used) / 3
+    pile.visible = remaining > 0
+    pile.scale.y = pile.userData.fullScale * Math.max(.12, remaining)
+    if (used !== (this._sugarUsed || 0)) {
+      this._sugarUsed = used
+      if (used > 0) {
+        const label = ['鱼眼大泡时加第一次糖', '泡沫细腻时加第二次糖', '湿性发泡时加最后一次糖'][used - 1]
+        this.setData({ sugarNote: label })
+      }
     }
   },
 
   advanceStirMotion(now) {
     if (!this.whisk) return
-    const folding=this.data.phase==='fold'||this.data.phase==='foldReady'
-    for(const child of this.whisk.children)if(child.name==='fold-tool')child.visible=folding;else if(child.userData.whiskOnly)child.visible=!folding
+    // R5：刮刀已移除，所有搅动与翻拌阶段统一用打蛋器，不再按阶段切换子物体显隐。
     if (!this.isStirPhase() && this.data.phase !== 'foldReady') {
       this.whisk.position.copy(this.whiskHome)
       this.whisk.rotation.copy(this.whiskHomeRot)
@@ -1111,17 +1371,17 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   showYolkBatter() {
     const contents = this.bowlA.contents
-    for (const key of ['flour', 'milk', 'oil', 'yolks']) contents[key].visible = false
+    for (const key of ['flour', 'milk', 'oil', 'sugar', 'yolks']) if (contents[key]) contents[key].visible = false
     contents.yolkBatter.visible = true
   },
 
   completeStir() {
-    if (this.data.transitionTitle) return
     const phase = this.data.phase
     this.stirAngle = 0
 
     if (phase === 'yolkMix') {
-      this.showYolkBatter()
+      // R4：搅到 100% 时把过渡收尾，确保油奶层隐藏、蛋黄糊不透明度回到 1。
+      this.blendYolkBatter(100)
       this.advancePhase({
         phase: 'whip',
         subStep: 4,
@@ -1144,26 +1404,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     if (phase === 'fold') {
-      const loss = Math.round(this.defoamValue || 0)
-      this.bowlA.contents.finalBatter.visible = false
-      this.cake.visible = true
-      this.pan.visible = true
-      this.setCakeAppearance(false)
-      // 消泡惩罚延续到成品：整个蛋糕长不高
-      this.cake.scale.y = 1 - (loss / 100) * 0.6
-      this.advancePhase({
-        phase: 'bake',
-        stirProgress: 0,
-        stages: buildStages('bake'),
-        tip: loss > 3
-          ? '面糊已入模，但消泡 ' + loss + '%，蛋糕会偏矮。点「开始烤胚」'
-          : '面糊装好模了，可以进烤箱了。'
-      })
+      // 任务二：不再瞬间切换，播一段「碗端过去往下倒」的入模动画，播完才进烤胚。
+      this.playPourIntoPan(Math.round(this.defoamValue || 0))
     }
   },
 
   onFoldTap() {
-    if (this.data.transitionTitle || this.data.phase !== 'foldReady') return
+    if (this._pouring || this.data.phase !== 'foldReady') return
     ;['whites', 'foam', 'peaks'].forEach((k) => { this.bowlB.contents[k].visible = false })
     this.bowlA.contents.yolkBatter.visible = false
     this.bowlA.contents.finalBatter.visible = true
@@ -1189,12 +1436,291 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
   },
 
+  // ---------- 任务二：面糊入模（碗端过去往下倒） ----------
+  // 镜头先回默认机位 → 碗端到模具上方倾斜 → 液柱 + 碗内液面下降 + 模具内液面上涨 → 回正放回。
+  // 全程约 2.6 秒（端碗 0.8 / 倒 1.1 / 回正 0.7），不可跳过；中断直接跳到结束态。
+  playPourIntoPan(loss) {
+    if (this._pourAnim) return
+    const bowl = this.bowlA.group
+    const batter = this.bowlA.contents.finalBatter
+    this._pourAnim = {
+      start: Date.now(),
+      loss,
+      home: bowl.position.clone(),
+      homeRot: bowl.rotation.clone(),
+      level0: batter.userData.fill ? batter.userData.fill.level : .063
+    }
+    this._pouring = true
+    this._defaultView = true
+    this.frameWork(true, PHASE_CAMERA_MS)
+    if (this.whisk) this.whisk.visible = false
+    this.cake.visible = true
+    this.pan.visible = true
+    this.setCakeAppearance(false)
+    this.cake.scale.y = .02
+    this.setData({ tip: '面糊入模中…' })
+  },
+
+  advancePourIntoPan(now) {
+    const a = this._pourAnim
+    if (!a) return
+    const CARRY_MS = 800, POUR_MS = 1100, BACK_MS = 700, TILT = -1.75
+    const elapsed = now - a.start
+    if (elapsed < PHASE_CAMERA_MS) return
+    const bowl = this.bowlA.group
+    const batter = this.bowlA.contents.finalBatter
+    const mold = this.cake.getWorldPosition(new THREE.Vector3())
+    const pourPos = new THREE.Vector3(mold.x - .2, mold.y + .25, mold.z)
+    const targetScale = 1 - (a.loss / 100) * 0.6
+    const t1 = elapsed - PHASE_CAMERA_MS
+    if (t1 < CARRY_MS) {
+      const u = t1 / CARRY_MS
+      const e = u * u * (3 - 2 * u)
+      bowl.position.lerpVectors(a.home, pourPos, e)
+      bowl.position.y += .06 * Math.sin(Math.PI * e)
+      bowl.rotation.z = a.homeRot.z + TILT * e
+      return
+    }
+    const t2 = t1 - CARRY_MS
+    if (t2 < POUR_MS) {
+      const u = t2 / POUR_MS
+      bowl.position.copy(pourPos)
+      bowl.rotation.z = a.homeRot.z + TILT
+      updateBowlFill(batter, a.level0 + (.008 - a.level0) * u)
+      this.cake.scale.y = Math.max(.02, targetScale * u)
+      this.updateBatterStream(bowl, mold)
+      return
+    }
+    const t3 = t2 - POUR_MS
+    this.hideBatterStream()
+    if (t3 < BACK_MS) {
+      const u = t3 / BACK_MS
+      const e = u * u * (3 - 2 * u)
+      bowl.position.lerpVectors(pourPos, a.home, e)
+      bowl.position.y += .05 * Math.sin(Math.PI * e)
+      bowl.rotation.z = a.homeRot.z + TILT * (1 - e)
+      return
+    }
+    this.finishPourIntoPan()
+  },
+
+  finishPourIntoPan() {
+    const a = this._pourAnim
+    if (!a) return
+    this._pourAnim = null
+    this._pouring = false
+    this._defaultView = false
+    const bowl = this.bowlA.group
+    bowl.position.copy(a.home)
+    bowl.rotation.copy(a.homeRot)
+    updateBowlFill(this.bowlA.contents.finalBatter, .008)
+    this.hideBatterStream()
+    if (this.whisk) this.whisk.visible = true
+    this.cake.visible = true
+    this.pan.visible = true
+    this.setCakeAppearance(false)
+    // 消泡惩罚延续到成品：整个蛋糕长不高
+    this.cake.scale.y = 1 - (a.loss / 100) * 0.6
+    const loss = Math.round(a.loss || 0)
+    this.advancePhase({
+      phase: 'bake',
+      stirProgress: 0,
+      stages: buildStages('bake'),
+      tip: loss > 3
+        ? '面糊已入模，但消泡 ' + loss + '%，蛋糕会偏矮。点「开始烤胚」'
+        : '面糊装好模了，可以进烤箱了。'
+    })
+  },
+
+  ensureBatterStream() {
+    if (this._batterStream) return this._batterStream
+    const count = 80
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3))
+    const material = new THREE.PointsMaterial({ color: 0xf2e3bd, size: .016, transparent: true, opacity: .96, depthWrite: false })
+    const points = new THREE.Points(geometry, material)
+    points.frustumCulled = false
+    points.visible = false
+    this.scene.add(points)
+    this._batterStream = { points, count }
+    return this._batterStream
+  },
+
+  updateBatterStream(bowl, mold) {
+    const s = this.ensureBatterStream()
+    const rim = bowl.localToWorld(new THREE.Vector3(.112, .078, 0))
+    const landY = mold.y + BATTER_CAKE_H * this.cake.scale.y + .012
+    const pos = s.points.geometry.attributes.position
+    const phase = (Date.now() % 1000) / 1000
+    for (let i = 0; i < s.count; i++) {
+      const u = ((i / s.count) + phase * 1.5) % 1
+      const x = rim.x + (mold.x - rim.x) * u
+      const z = rim.z + (mold.z - rim.z) * u
+      const y = rim.y + (landY - rim.y) * u * u
+      pos.setXYZ(i, x + Math.sin(i * 7.3) * .004, y, z + Math.cos(i * 5.1) * .004)
+    }
+    pos.needsUpdate = true
+    s.points.visible = true
+  },
+
+  hideBatterStream() {
+    if (this._batterStream) this._batterStream.points.visible = false
+  },
+
+  // ---------- 任务三：烤箱门 + 模具飞入/飞出 ----------
+  // 门的四个部件（玻璃、把手、两个把手座）挂到一个底铰链枢轴上，绕组内 X 轴开合。
+  ensureOvenDoor() {
+    if (this._ovenDoor) return this._ovenDoor
+    if (!this.oven || !this.oven.group) return null
+    const group = this.oven.group
+    const pivot = new THREE.Group()
+    pivot.name = 'oven_door_pivot'
+    pivot.position.set(0, .05, .185)
+    group.add(pivot)
+    ;['oven_door_glass', 'oven_handle', 'oven_handle_mount', 'oven_handle_mount001'].forEach(name => {
+      const part = group.getObjectByName(name)
+      if (part) pivot.attach(part)
+    })
+    this._ovenDoor = pivot
+    return pivot
+  },
+
+  setOvenDoor(angle) {
+    const pivot = this.ensureOvenDoor()
+    if (pivot) pivot.rotation.x = angle
+  },
+
+  ovenWindowWorld(front) {
+    return this.oven.group.localToWorld(new THREE.Vector3(0, .125, front))
+  },
+
+  playOvenIn() {
+    if (this._ovenAnim) return
+    // 记录蛋糕在转盘下的原始局部变换；出炉时要用它还原（此时蛋糕已挂在场景下，不能现取）。
+    this._cakeHome = {
+      parent: this.cake.parent,
+      pos: this.cake.position.clone(),
+      rot: this.cake.rotation.clone(),
+      scale: this.cake.scale.clone()
+    }
+    const a = this._ovenAnim = {
+      kind: 'in',
+      start: Date.now(),
+      parent: this._cakeHome.parent,
+      localPos: this._cakeHome.pos,
+      localRot: this._cakeHome.rot,
+      localScale: this._cakeHome.scale
+    }
+    this._ovenFocus = true
+    this.frameWork(true, PHASE_CAMERA_MS)
+    this.scene.attach(this.cake)
+    a.from = this.cake.position.clone()
+    a.to = this.ovenWindowWorld(.26)
+    this.setData({ tip: '烤箱门打开，模具送入烤箱…' })
+  },
+
+  playOvenOut() {
+    if (this._ovenAnim) return
+    const home = this._cakeHome || {
+      parent: this.turntable,
+      pos: this.cake.position.clone(),
+      rot: this.cake.rotation.clone(),
+      scale: this.cake.scale.clone()
+    }
+    this._cakeHome = home
+    const a = this._ovenAnim = {
+      kind: 'out',
+      start: Date.now(),
+      parent: home.parent,
+      localPos: home.pos,
+      localRot: home.rot,
+      localScale: home.scale
+    }
+    this._ovenFocus = true
+    this.frameWork(true, PHASE_CAMERA_MS)
+    this.scene.attach(this.cake)
+    a.from = this.ovenWindowWorld(.26)
+    a.to = home.parent.localToWorld(home.pos.clone())
+    this.cake.position.copy(a.from)
+    this.cake.scale.setScalar(.001)
+    this.cake.visible = true
+    this.setData({ tip: '出炉：模具回到转盘…' })
+  },
+
+  advanceOvenAnim(now) {
+    const a = this._ovenAnim
+    if (!a) return
+    const OPEN_MS = 500, FLY_MS = 900, CLOSE_MS = 500, DOOR_OPEN = 1.75
+    const elapsed = now - a.start
+    const cake = this.cake
+    if (elapsed < OPEN_MS) {
+      const u = elapsed / OPEN_MS
+      this.setOvenDoor(DOOR_OPEN * (u * u * (3 - 2 * u)))
+      return
+    }
+    const t2 = elapsed - OPEN_MS
+    if (t2 < FLY_MS) {
+      const u = t2 / FLY_MS
+      const e = u * u * (3 - 2 * u)
+      this.setOvenDoor(DOOR_OPEN)
+      cake.position.lerpVectors(a.from, a.to, e)
+      cake.position.y += .08 * Math.sin(Math.PI * e)
+      // 现有烤箱模型没有真实内腔（发光面与门玻璃只隔约 5mm），模具放不进去，
+      // 所以飞到窗口前缩小到消失；出炉时反向从小放大飞回转盘。
+      const k = a.kind === 'in' ? 1 - Math.max(0, (u - .55) / .45) : Math.min(1, u / .45)
+      cake.scale.setScalar(Math.max(.001, a.localScale.x * k))
+      return
+    }
+    const t3 = t2 - FLY_MS
+    if (t3 < CLOSE_MS) {
+      const u = t3 / CLOSE_MS
+      this.setOvenDoor(DOOR_OPEN * (1 - u * u * (3 - 2 * u)))
+      if (a.kind === 'in') cake.visible = false
+      return
+    }
+    this.finishOvenAnim()
+  },
+
+  finishOvenAnim() {
+    const a = this._ovenAnim
+    if (!a) return
+    this._ovenAnim = null
+    this.setOvenDoor(0)
+    this._ovenFocus = false
+    const cake = this.cake
+    if (a.kind === 'in') {
+      cake.visible = false
+      this.startBaking()
+      return
+    }
+    a.parent.attach(cake)
+    cake.position.copy(a.localPos)
+    cake.rotation.copy(a.localRot)
+    cake.scale.copy(a.localScale)
+    cake.visible = true
+    this._cakeHome = null
+    this.frameWork(true, PHASE_CAMERA_MS)
+    this.playCoolDown()
+  },
+
   // ---------- 烤胚 ----------
   onBake() {
-    if (this.data.transitionTitle || this.data.phase !== 'bake') return
+    if (this.data.phase !== 'bake' || this.preheatTimer || this._ovenAnim) return
+    // N7 烤箱预热：真实戚风必须提前预热到 150°C 左右，这里用一段纯表现的前置提示
+    this.setData({ preheating: true, tip: '烤箱预热中…升到 150°C 就把模具送进去' })
+    this.preheatTimer = setTimeout(() => {
+      this.preheatTimer = null
+      this.setData({ preheating: false })
+      // 任务三：预热完先开门 → 模具飞入 → 关门，全部播完才开始烘烤计时。
+      this.playOvenIn()
+    }, 1200)
+  },
+
+  startBaking() {
     this.cake.visible = false
-    this.oven.glowMat.color.set(0xffb45e)
-    this.oven.lampMat.color.set(0xffa02a)
+    // R6：炉内暖光从暗色起，由 advanceOvenGlow 随烘烤进度平滑渐变到目标亮色。
+    this.applyOvenLight(0)
+    this._ovenGlow = { from: Date.now(), duration: BAKE_MS, dir: 1 }
     this.advancePhase({
       phase: 'baking',
       bakeProgress: 0,
@@ -1208,30 +1734,169 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }, 500)
   },
 
-  finishBake() {
-    if (this.bakeTimer) {
-      clearInterval(this.bakeTimer)
-      this.bakeTimer = null
+  // R6 增强件：门光晕 + 台面暖光斑 + 门玻璃通透度。
+  // 都是加色混合的贴片，不新增灯光、不开实时阴影，烘烤结束后隐藏，不占 draw call。
+  ensureOvenGlowExtras() {
+    if (this._ovenExtras || !this.oven || !this.oven.group) return this._ovenExtras
+    const group = this.oven.group
+    const size = 64
+    const data = new Uint8Array(size * size * 4)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = x / (size - 1) - .5, v = y / (size - 1) - .5
+        const falloff = Math.max(0, 1 - Math.hypot(u, v) * 2)
+        const a = falloff * falloff
+        const i = (y * size + x) * 4
+        data[i] = 255 * a
+        data[i + 1] = 190 * a
+        data[i + 2] = 112 * a
+        data[i + 3] = 255
+      }
     }
-    this.cake.visible = true
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
+    tex.magFilter = tex.minFilter = THREE.LinearFilter
+    tex.generateMipmaps = false
+    tex.needsUpdate = true
+    const make = (w, h, name) => {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({
+          map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+          depthWrite: false, toneMapped: false
+        })
+      )
+      mesh.name = name
+      mesh.visible = false
+      mesh.renderOrder = 2
+      return mesh
+    }
+    // 门光晕：贴在门玻璃前面、把手后面，亮起时在门框外圈形成一圈暖色溢光
+    const halo = make(.62, .42, 'oven-glow-halo')
+    halo.position.set(0, .125, .192)
+    // 台面暖光斑：平铺在烤箱正前方的台面上（烤箱底面就是台面高度）
+    const pool = make(.9, .56, 'oven-glow-pool')
+    pool.rotation.x = -Math.PI / 2
+    pool.position.set(0, .003, .44)
+    group.add(halo, pool)
+    const glass = group.getObjectByName('oven_door_glass')
+    const glassMat = glass ? (Array.isArray(glass.material) ? glass.material[0] : glass.material) : null
+    this._ovenExtras = {
+      tex, halo, pool, glassMat,
+      glassOpacity: glassMat && typeof glassMat.opacity === 'number' ? glassMat.opacity : OVEN_GLASS_OPACITY_DARK
+    }
+    return this._ovenExtras
+  },
+
+  // 把炉内发光、状态灯、门玻璃、门光晕、台面暖光斑一次性设到 k（0=暗，1=亮）。
+  applyOvenLight(k) {
+    this.oven.glowMat.color.copy(OVEN_GLOW_DARK).lerp(OVEN_GLOW_LIT, k)
+    this.oven.lampMat.color.copy(OVEN_LAMP_DARK).lerp(OVEN_LAMP_LIT, k)
+    const x = this.ensureOvenGlowExtras()
+    if (!x) return
+    if (x.glassMat) x.glassMat.opacity = OVEN_GLASS_OPACITY_DARK + (OVEN_GLASS_OPACITY_LIT - OVEN_GLASS_OPACITY_DARK) * k
+    x.halo.material.opacity = OVEN_HALO_OPACITY * k
+    x.pool.material.opacity = OVEN_POOL_OPACITY * k
+    x.halo.visible = x.pool.visible = k > .01
+  },
+
+  // R6：烤箱灯光渐变。烘烤期间随时间从暗到亮，出炉后从亮回暗；
+  // 两端都用 ease-in-out，暖色调为主，炉内发光与状态灯同步变化。
+  advanceOvenGlow(now) {
+    const a = this._ovenGlow
+    if (!a || !this.oven || !this.oven.glowMat) return
+    const t = Math.min(1, (now - a.from) / a.duration)
+    const ease = t * t * (3 - 2 * t)
+    const k = a.dir > 0 ? ease : 1 - ease
+    this.applyOvenLight(k)
+    if (t >= 1) this._ovenGlow = null
+  },
+
+  finishBake() {
+    this.clearBakeTimers()
     this.sponge.visible = true
     this.remainder.visible = false
     this.slices.forEach(slice => { slice.visible = false })
-    this.pan.visible = false
+    // 倒扣要连着模具做，冷却结束才脱模
+    this.pan.visible = true
     this.setCakeAppearance(true)
-    this.oven.glowMat.color.set(OVEN_DARK)
-    this.oven.lampMat.color.set(0x6fdc8c)
-    this.advancePhase({
-      phase: 'nozzlePlace',
-      bakeProgress: 100,
-      stages: buildStages('nozzlePlace'),
-      tip: '出炉脱模！先给裱花袋装花嘴：点「放入花嘴」'
-    })
+    // R6：出炉时灯光从亮端渐变回暗端，不再一次性跳变。
+    this._ovenGlow = { from: Date.now(), duration: OVEN_FADE_MS, dir: -1 }
+    // 任务三：先开门 → 模具飞回转盘 → 关门，再接 N7 出炉震模 + 倒扣冷却。
+    this.playOvenOut()
+  },
+
+  // 震模排气（上下轻震三次）→ 连模倒扣冷却（翻面静置）→ 翻回正位 → 脱模
+  playCoolDown() {
+    this.setData({ cooling: true, tip: '出炉！先震模排气，再连模倒扣冷却，戚风才不会回缩' })
+    const start = Date.now()
+    const SHAKE_MS = 600, INVERT_MS = 1500, RETURN_MS = 500
+    const total = SHAKE_MS + INVERT_MS + RETURN_MS
+    // R7：倒扣绕 Z 轴翻 180°。原先 lift 只取模具高度（≈0.145），但翻到 90°~133° 时
+    // 圆筒侧壁的半径（0.157）会扫到台面，实际需要抬升 0.2137，差额 6.9cm 就是穿模来源。
+    // 这里按当前角度实时解析计算「让最低点恰好贴台面」所需的高度，不再用固定值。
+    const homeY = this.cake.position.y
+    this.cakeHomeY = homeY
+    this.cake.updateMatrixWorld(true)
+    const panBox = new THREE.Box3().setFromObject(this.pan)
+    panBox.applyMatrix4(this.cake.matrixWorld.clone().invert())
+    const panRadius = Math.max(Math.abs(panBox.min.x), Math.abs(panBox.max.x))
+    const panTop = Math.max(panBox.max.y, 0)
+    // 给定旋转角，返回让圆筒轮廓最低点不低于台面所需的抬升量。
+    const liftFor = (angle) => {
+      const s = Math.sin(angle), c = Math.cos(angle)
+      let minY = Infinity
+      for (const x of [-panRadius, panRadius]) for (const y of [0, panTop]) {
+        const wy = x * s + y * c
+        if (wy < minY) minY = wy
+      }
+      return Math.max(0, -minY)
+    }
+    const tick = () => {
+      if (this._disposed) { this.coolTimer = null; return }
+      const elapsed = Date.now() - start
+      if (elapsed >= total) {
+        this.cake.position.y = homeY
+        this.cake.rotation.z = 0
+        this.pan.visible = false
+        if (this.panBottom) this.panBottom.visible = false
+        this.coolTimer = null
+        this.setData({ cooling: false })
+        this.advancePhase({
+          phase: 'nozzlePlace',
+          bakeProgress: 100,
+          stages: buildStages('nozzlePlace'),
+          tip: '冷却脱模！先给裱花袋装花嘴：点「放入花嘴」'
+        })
+        return
+      }
+      if (elapsed < SHAKE_MS) {
+        // 震模：三次衰减的上下抖动
+        const t = elapsed / SHAKE_MS
+        this.cake.position.y = homeY + Math.abs(Math.sin(t * Math.PI * 3)) * .012 * (1 - t)
+      } else if (elapsed < SHAKE_MS + INVERT_MS) {
+        // 倒扣：连模翻到 180° 并静置；模具底只在翻面时显示
+        if (this.panBottom) this.panBottom.visible = true
+        const t = Math.min(1, (elapsed - SHAKE_MS) / 400)
+        const ease = t * t * (3 - 2 * t)
+        const angle = Math.PI * ease
+        this.cake.rotation.z = angle
+        this.cake.position.y = homeY + liftFor(angle)
+      } else {
+        // 翻回正位
+        const t = (elapsed - SHAKE_MS - INVERT_MS) / RETURN_MS
+        const ease = t * t * (3 - 2 * t)
+        const angle = Math.PI * (1 - ease)
+        this.cake.rotation.z = angle
+        this.cake.position.y = homeY + liftFor(angle)
+      }
+      this.coolTimer = setTimeout(tick, 16)
+    }
+    this.coolTimer = setTimeout(tick, 16)
   },
 
   // ---------- 装花嘴：放入 → 旋紧（装进袋子坐标系，保证同轴不脱节） ----------
   onNozzlePlace() {
-    if (this.data.transitionTitle || this.data.phase !== 'nozzlePlace' || this.nozzleAnim) return
+    if (this.data.phase !== 'nozzlePlace' || this.nozzleAnim) return
     const target = this.bag.localToWorld(new THREE.Vector3(0.004, 0, 0))
     this.nozzleAnim = {
       type: 'place',
@@ -1254,7 +1919,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   onNozzleScrew() {
-    if (this.data.transitionTitle || this.data.phase !== 'nozzleScrew' || this.nozzleAnim) return
+    if (this.data.phase !== 'nozzleScrew' || this.nozzleAnim) return
     this.nozzleAnim = {
       type: 'screw',
       start: Date.now(),
@@ -1277,7 +1942,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   onOpenViews() {
-    if (!this.data.ready || !this.camera || this.data.transitionTitle) return
+    if (!this.data.ready || !this.camera) return
     if (this.data.viewPanelOpen) return this.onResetView()
     this.onTouchEnd({ type: 'touchcancel' })
     if (this.data.pendingMaterial) this.onCancelPurchase()
@@ -1295,7 +1960,21 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   setViewPreset(preset) {
-    if (!this.camera || !['wide', 'front', 'left', 'right', 'top'].includes(preset)) return
+    if (!this.camera || !['wide', 'front', 'left', 'right', 'top', 'room'].includes(preset)) return
+    this.cameraMove = null
+    this.cameraPhase = this.data.phase
+    if (preset === 'room') {
+      // 全屋：固定机位 + 原地环视，覆盖主要空间并可转头看四墙
+      this.workOrbit = null
+      this.viewHome = ROOM_VIEW_HOME.clone()
+      this.camera.position.copy(this.viewHome)
+      this.camera.lookAt(ROOM_VIEW_TARGET)
+      this.camera.updateMatrixWorld()
+      this.yaw = this.camera.rotation.y
+      this.pitch = this.camera.rotation.x
+      this.setData({ viewMode: true, viewPanelOpen: true, viewPreset: preset })
+      return
+    }
     const view = this.workView()
     const target = this.cake.visible
       ? this.cake.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, .08, 0))
@@ -1307,8 +1986,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const [radius, phi, theta] = angles[preset]
     const sphere = new THREE.Spherical(radius, phi, theta)
     this.workOrbit = { view: { target, yawLimit: Math.PI, pitchLimits: [.25, 1.35] }, sphere }
-    this.cameraMove = null
-    this.cameraPhase = this.data.phase
     this.camera.position.setFromSpherical(sphere).add(target)
     this.camera.lookAt(target)
     this.camera.updateMatrixWorld()
@@ -1350,7 +2027,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const validColor = key => CREAM_COLORS.find(c => c.key === key)
     this.creamLayers = {}
     this.fruitLayers = [{},{}]
-    const recipe = Array.isArray(cp.recipe) ? cp.recipe : freshRecipe()
+    const recipe = normalizeRecipe(cp.recipe)
     recipe.forEach((r) => {
       if (r && r.confirmed && this.bowlA.contents[r.key]) this.bowlA.contents[r.key].visible = true
     })
@@ -1388,8 +2065,23 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.creamLayers[key] = color.key
       f.smooth.material.color.set(color.value)
       const record = cp.fruitLayers && cp.fruitLayers[i] || {}
+      let slot = 0
       for (const fruit of VALID_FRUIT_KEYS) {
         if (Number.isFinite(record[fruit]) && record[fruit] > 0) this.fruitLayers[i][fruit] = Math.min(40, record[fruit])
+      }
+      for (const fruit of VALID_FRUIT_KEYS) {
+        const count = this.fruitLayers[i][fruit] || 0
+        for (let n = 0; n < count; n++) {
+          if (slot >= FILLING_SLOT_COUNT) {
+            console.warn('夹心材料超过可摆放数量，超出部分未重建', i, fruit)
+            break
+          }
+          const item = createFruitModel(fruit, this.fruitAtlas, true)
+          item.userData.type = fruit
+          const [x, z] = fillingSlot(slot++)
+          item.position.set(x, FILLING_REST_Y, z)
+          f.fruits.add(item)
+        }
       }
       f.smooth.material.alphaMap = null
       f.smooth.material.transparent = false
@@ -1439,6 +2131,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     await this.initAssembly()
+    // 重建夹心材料前等水果贴图就绪，否则恢复出来的材料只有基础色、与正常放置不一致
+    if (this.fruitAtlasReady) await this.fruitAtlasReady
     if (this._disposed || revision!==this.workRevision) return
     this.sponge.visible = false
     this.remainder.visible = false
@@ -1501,8 +2195,59 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.setData({ tip: '已恢复上次进度：已切三片，从第一层夹心继续' })
   },
 
+  // 烘烤 / 预热 / 冷却三个定时器与倒扣姿态的统一清理，四处复用
+  clearBakeTimers() {
+    if (this.bakeTimer) {
+      clearInterval(this.bakeTimer)
+      this.bakeTimer = null
+    }
+    if (this.preheatTimer) {
+      clearTimeout(this.preheatTimer)
+      this.preheatTimer = null
+    }
+    if (this.coolTimer) {
+      clearTimeout(this.coolTimer)
+      this.coolTimer = null
+    }
+    this.cakeHomeY = null
+    if (this.panBottom) this.panBottom.visible = false
+  },
+
   onRestart() {
     const hadViewPanel = this.data.viewPanelOpen
+    // 任务二/三：动画播到一半就重做本单时，把碗、蛋糕、烤箱门归位，不留半途姿态。
+    if (this._pourAnim) {
+      const a = this._pourAnim
+      this.bowlA.group.position.copy(a.home)
+      this.bowlA.group.rotation.copy(a.homeRot)
+      this._pourAnim = null
+      this._pouring = false
+      this._defaultView = false
+      this.hideBatterStream()
+      if (this.whisk) this.whisk.visible = true
+    }
+    if (this._cakeHome) {
+      // 蛋糕可能正飞在场景里或藏在炉内：按记录的原始局部变换挂回转盘。
+      const h = this._cakeHome
+      h.parent.attach(this.cake)
+      this.cake.position.copy(h.pos)
+      this.cake.rotation.copy(h.rot)
+      this.cake.scale.copy(h.scale)
+      this._cakeHome = null
+    }
+    this._ovenAnim = null
+    this._ovenFocus = false
+    this.setOvenDoor(0)
+    clearTimeout(this.resultModalTimer)
+    this.resultModalTimer = null
+    // N7 震模倒扣动画可能停在半途：重做本单时把蛋糕姿态归位
+    if (this.cake) {
+      this.cake.rotation.z = 0
+      if (this.cakeHomeY != null) this.cake.position.y = this.cakeHomeY
+    }
+    this.cakeHomeY = null
+    if (this.panBottom) this.panBottom.visible = false
+    this._sugarUsed = 0
     this.cancelCut()
     this.finishPhaseTransition(false)
     clearTimeout(this.paperTimer)
@@ -1513,10 +2258,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     try { wx.removeStorageSync('cake_studio_checkpoint') } catch (e) {}
     this.checkpoint = null
     Object.keys(this.ingredients.contents || {}).forEach((k) => this.updateContainerLevel(k, 0))
-    if (this.bakeTimer) {
-      clearInterval(this.bakeTimer)
-      this.bakeTimer = null
-    }
+    this.clearBakeTimers()
+    this._ovenGlow = null
     this.stopPour()
     this.pourTarget = null
     if (this.pourPoints) this.pourPoints.visible = false
@@ -1532,7 +2275,16 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       })
     })
     this.bowlA.contents.yolks.children.forEach((y) => { y.visible = false })
-    this.ingredients.eggMeshes.forEach((egg) => { egg.visible = true })
+    // R3：重做本单时把鸡蛋送回蛋托原位，清掉进行中的飞行。
+    this.eggFlights = []
+    this.ingredients.eggMeshes.forEach((egg, i) => {
+      egg.visible = true
+      const tray = this.ingredients.items.eggs
+      if (egg.parent !== tray) tray.add(egg)
+      egg.position.set([-0.06, -0.02, 0.02, 0.06][i] ?? 0, .032, 0)
+      egg.rotation.set(0, 0, 0)
+      egg.scale.y = 1.3
+    })
     this.cake.visible = false
     this.pan.visible = true
     this.sponge.visible = true
@@ -1541,8 +2293,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.setCakeAppearance(false)
     this.sponge.scale.set(1, 1, 1)
     this.sponge.position.y = 0.07
-    this.oven.glowMat.color.set(OVEN_DARK)
-    this.oven.lampMat.color.set(0x777770)
+    // R6：重做本单时把炉灯、门玻璃、光晕、台面光斑一起归到暗态。
+    this.applyOvenLight(0)
+    // R6：重做本单时取消进行中的灯光渐变，避免它把刚归位的暗色又拉亮。
+    this._ovenGlow = null
     this.nozzleAttached = false
     this.nozzleAnim = null
     if (this.nozzlePivot) {
@@ -1550,7 +2304,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.nozzlePivot = null
     }
     this.scene.add(this.nozzle)
-    this.nozzle.position.set(0.8, COUNTER_TOP + 0.01, 0.32)
+    this.nozzle.position.set(0.8, COUNTER_TOP + 0.01, COUNTER_Z + 0.32)
     this.nozzle.rotation.set(0, 0, Math.PI / 2)
     this.stirAngle = 0
     this._stirMotionAngle = 0
@@ -1615,7 +2369,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       defoam: 0,
       bakeProgress: 0,
       spreadProgress: 0,
-      decorPanelOpen: false, decorPlacementKey: '', orderDetailsOpen: false, scoreDetailsOpen: false, transitionTitle: '', orderBackdrop: '', wishInk: 'auto', wishBoard: 'cocoa', wishApplying: false,
+      decorPanelOpen: false, decorPlacementKey: '', orderDetailsOpen: false, scoreDetailsOpen: false, orderBackdrop: '', wishInk: 'auto', wishBoard: 'cocoa', wishApplying: false,
       viewMode: false, cutting:false, reworking:false, appliedCream:'', materialNote:'', wishMode:'plaque', creamColor:'white', fruitType:'strawberry',
       viewPanelOpen: false, viewPreset: '',
       sliceCount: 0,
@@ -1625,6 +2379,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       pipeBusy: false,
       decoCount: 0,
       wish: '', starterBonus: 0,
+      resultModalOpen: false, resultModalLeaving: false, admireMode: false, resultBackdrop: '',
       tip: '选一种原料，按住倒入，到目标重量就松手。'
     }, () => {
       if (hadViewPanel) this.resizeCanvas().catch(error => console.warn('重做后恢复画布尺寸失败', error))
@@ -1634,19 +2389,71 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   // ---------- 触摸 ----------
+  // 第四轮任务四：临时触摸诊断（排查完必须整体删除）。
+  // 记录一次触摸的完整链路：事件是否到达、坐标、画布与视口尺寸、阶段、守卫、是否命中。
+  noteDebug(kind, t, hit, note) {
+    if (!DEBUG_TOUCH) return
+    const now = Date.now()
+    if (kind === 'move' && now - (this._debugAt || 0) < 400) return
+    this._debugAt = now
+    // 松手只追加一行，保留按下/拖动那行里最有用的命中信息
+    if (kind === 'end') {
+      this.setData({ debugLine: (this.data.debugLine || '') + ' ｜ ' + new Date().toTimeString().slice(0, 8) + ' 松手 gesture=' + (this.gesture ? this.gesture.kind : '-') })
+      return
+    }
+    const d = this.data
+    const r = this.canvasRect || {}
+    const guards = []
+    if (d.layerBusy) guards.push('layerBusy')
+    if (d.reworking) guards.push('reworking')
+    if (d.viewMode) guards.push('viewMode')
+    if (this.sliceAnims && this.sliceAnims.length) guards.push('sliceAnims=' + this.sliceAnims.length)
+    if (d.pendingMaterial) guards.push('pendingMaterial')
+    const stamp = new Date().toTimeString().slice(0, 8)
+    const base = stamp + ' ' + kind + ' 收到=是' +
+      (t ? ' 坐标=(' + Math.round(t.x) + ',' + Math.round(t.y) + ')' : ' 坐标=无') +
+      ' 阶段=' + d.phase +
+      ' 画布=(' + Math.round(this.width || 0) + ',' + Math.round(this.height || 0) + ')' +
+      ' rect=(' + Math.round(r.left || 0) + ',' + Math.round(r.top || 0) + ',' + Math.round(r.width || 0) + ',' + Math.round(r.height || 0) + ')' +
+      ' 守卫=' + (guards.length ? guards.join('/') : '无') +
+      ' 命中=' + (hit === null ? '-' : (hit ? '是' : '否')) +
+      ' gesture=' + (this.gesture ? this.gesture.kind : '-') +
+      (note ? ' ' + note : '')
+    this.setData({ debugLine: base })
+    if (kind !== 'start') return
+    // 画布元素与视口的实际尺寸是否一致（只在按下时查一次）
+    wx.createSelectorQuery().in(this).select('#glcanvas').boundingClientRect().exec(res => {
+      const el = res && res[0]
+      if (!el || this._disposed) return
+      const same = Math.abs(el.width - (r.width || 0)) < 1 && Math.abs(el.height - (r.height || 0)) < 1 && Math.abs(el.top - (r.top || 0)) < 1
+      this.setData({ debugLine: this.data.debugLine + ' 元素rect=(' + Math.round(el.left) + ',' + Math.round(el.top) + ',' + Math.round(el.width) + ',' + Math.round(el.height) + ') ' + (same ? '尺寸一致' : '尺寸不一致') })
+    })
+  },
+
   onTouchStart(e) {
-    if (this.data.pendingMaterial || this.data.transitionTitle || this.data.orderDetailsOpen || this.data.scoreDetailsOpen) return
+    if (DEBUG_TOUCH) this.noteDebug('start', null, null, '入口')
+    if (this.data.pendingMaterial || this.data.orderDetailsOpen || this.data.scoreDetailsOpen) {
+      if (DEBUG_TOUCH) this.noteDebug('start', null, null, '被拦截:弹窗或待购材料')
+      return
+    }
     if (this.data.layerBusy) {
+      if (DEBUG_TOUCH) this.noteDebug('start', null, null, '被拦截:layerBusy')
       wx.showToast({ title: '蛋糕片正在落位，请稍后再挤奶油', icon: 'none' })
       return
     }
     const t = this.canvasTouch(e)
-    if (!t || !this.camera) return
+    if (!t || !this.camera) {
+      if (DEBUG_TOUCH) this.noteDebug('start', t, null, '被拦截:无坐标或无相机')
+      return
+    }
+    if (DEBUG_TOUCH) this.noteDebug('start', t, null, '已取坐标')
     this._last = {x:t.x,y:t.y}
     this.gesture = null
     if (this.cameraPhase !== this.data.phase || this.cameraMove) this.frameWork(false)
     if (this.data.decorPanelOpen) {
-      this.gesture = { kind: this.data.decorPlacementKey ? 'decorPlace' : 'view', start: { x: t.x, y: t.y }, phase: this.data.phase }
+      const placing = this.beginDecorDrag(t)
+      this.gesture = { kind: placing ? 'decorPlace' : 'view', start: { x: t.x, y: t.y }, phase: this.data.phase }
+      if (DEBUG_TOUCH) this.noteDebug('start', t, null, '进入背景装饰拖放')
       return
     }
     if (CAKE_PHASE.test(this.data.phase)) {
@@ -1655,6 +2462,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       const hit = !this.data.viewMode && (assembly ? this.assemblyHit(t) : tapOnly && this.finishingHit(t))
       this.gesture = {kind:hit ? (tapOnly ? 'tap' : 'paint') : 'view',start:{x:t.x,y:t.y},phase:this.data.phase}
       if (this.gesture.kind==='paint') this.assemblyTouch(t)
+      if (DEBUG_TOUCH) this.noteDebug('start', t, !!hit, '蛋糕阶段 assembly=' + assembly + ' tapOnly=' + tapOnly)
+      // R11：挤花按下就出第一朵（原来要等松手），并进入按住连挤；松手才停。
+      if (this.data.phase === 'pipe' && hit) {
+        this.gesture = { kind: 'pipeHold', start: { x: t.x, y: t.y }, last: { x: t.x, y: t.y }, phase: this.data.phase }
+        this.finishingTouch(t, false)
+        this.pipeHold = { x: t.x, y: t.y, next: Date.now() + PIPE_HOLD_MS }
+      }
       return
     }
     if (this.isStirPhase()) {
@@ -1673,19 +2487,32 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   onTouchMove(e) {
-    if (this.data.pendingMaterial || this.data.transitionTitle || this.data.orderDetailsOpen || this.data.scoreDetailsOpen) return
+    if (this.data.pendingMaterial || this.data.orderDetailsOpen || this.data.scoreDetailsOpen) {
+      if (DEBUG_TOUCH) this.noteDebug('move', null, null, '被拦截:弹窗或待购材料')
+      return
+    }
     const t = this.canvasTouch(e)
-    if (!t || !this._last || !this.camera) return
+    if (!t || !this._last || !this.camera) {
+      if (DEBUG_TOUCH) this.noteDebug('move', t, null, '被拦截:无坐标或无上一坐标')
+      return
+    }
+    if (DEBUG_TOUCH) this.noteDebug('move', t, null, '进入')
 
     if (this.gesture) {
       const g = this.gesture
-      if (g.phase !== this.data.phase) return
-      if (g.kind === 'decorPlace' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>TOUCH_TAP_SLOP) g.kind = 'view'
+      if (g.phase !== this.data.phase) {
+        if (DEBUG_TOUCH) this.noteDebug('move', t, null, '手势阶段与当前阶段不一致，丢弃')
+        return
+      }
+      // R11：按住连挤期间手指移动只更新落点，不转镜头（否则一朵都连不起来）
+      if (g.kind === 'pipeHold') { g.last = { x: t.x, y: t.y }; this._last = {x:t.x,y:t.y}; return }
+      if (g.kind === 'decorPlace') { g.last = t; this.previewDecorAt(t) }
       if (g.kind==='tap' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>TOUCH_TAP_SLOP) g.kind='view'
-      if (g.kind==='view' && this.isAssemblyPhase() && !this.data.viewMode &&
+      if (g.kind==='view' && !this.data.decorPanelOpen && this.isAssemblyPhase() && !this.data.viewMode &&
           Math.hypot(t.x-g.start.x,t.y-g.start.y)<=28 && this.assemblyHit(t)) g.kind='paint'
       if (g.kind==='paint') this.assemblyTouch(t)
       if (g.kind==='view') this.dragCamera(t.x-this._last.x,t.y-this._last.y)
+      if (DEBUG_TOUCH) this.noteDebug('move', t, g.kind === 'paint', '手势=' + g.kind)
       this._last = {x:t.x,y:t.y}
       return
     }
@@ -1716,18 +2543,26 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   onTouchEnd(e) {
     const g = this.gesture
+    if (DEBUG_TOUCH) this.noteDebug('end', null, null, '松手')
     if (this.creamStroke) this.creamStroke.release = Date.now()
+    // R11：松手即停止按住连挤。
+    this.pipeHold = null
     if (g && g.kind==='tap' && g.phase===this.data.phase && (!e || e.type!=='touchcancel')) {
       if (this.isAssemblyPhase()) this.assemblyTouch(g.start)
       else this.finishingTouch(g.start)
     }
-    if (g && g.kind === 'decorPlace' && g.phase === this.data.phase && e?.type !== 'touchcancel') this.placeDecorAt(g.start)
+    if (g && g.kind === 'decorPlace') {
+      if (g.phase === this.data.phase && e?.type !== 'touchcancel') this.placeDecorAt(g.last || g.start)
+      else this.cancelDecorDrag()
+    }
     this.gesture = this._last = this.stirCenter = null
   },
 
   onResetView() {
     if (!this.camera) return
     this.onTouchEnd({ type: 'touchcancel' })
+    this.decorReturnView = null
+    if (this.data.decorMiddleView) this.setData({ decorMiddleView: false })
     const hadPanel = this.data.viewPanelOpen || this.data.decorPanelOpen
     const finish = () => {
       if (hadPanel) this.resizeCanvas(true).then(() => this.frameWork(false)).catch(error => console.warn('恢复操作画布尺寸失败', error))
@@ -1771,8 +2606,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.camera.aspect = this.width / this.height
     this.camera.updateProjectionMatrix()
     const move = this.cameraMove
-    if (!deferFrame && this.data.transitionStage !== 'out') {
-      this.frameWork(!!move || !!this.data.transitionTitle, move ? Math.max(1, move.duration - (Date.now() - move.start)) : PHASE_CAMERA_MS)
+    if (!deferFrame) {
+      this.frameWork(!!move, move ? Math.max(1, move.duration - (Date.now() - move.start)) : PHASE_CAMERA_MS)
     }
     this.setData({ canvasRect: { width: this.width, height: this.height, dpr: this.dpr } })
   },
@@ -1780,6 +2615,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   onUnload() {
     this.cancelCut()
     this.finishPhaseTransition()
+    // 任务二/三：动画播到一半就离开，直接跳到结束态，保证存下的断点是完整阶段。
+    if (this._pourAnim) this.finishPourIntoPan()
+    if (this._ovenAnim) this.finishOvenAnim()
     // 从操作台直接返回会销毁页面，onHide 不保证触发；销毁前保存未结算单
     this.saveCheckpoint()
     this.dispose()
@@ -1790,6 +2628,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.data.pendingMaterial) this.onCancelPurchase()
     this.cancelCut()
     this.finishPhaseTransition()
+    // 任务二/三：动画播到一半切后台，直接跳到结束态，回来不用重看一遍。
+    if (this._pourAnim) this.finishPourIntoPan()
+    if (this._ovenAnim) this.finishOvenAnim()
     this.onTouchEnd({ type: 'touchcancel' })
     // 只停帧、存进度，不做任何状态重置；回来自动接着做
     this.saveCheckpoint()
@@ -1815,7 +2656,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.data.decorPanelOpen) return this.onResetView()
     this.onTouchEnd({ type: 'touchcancel' })
     this.decorPreviewKey = null
-    this.setData({ decorPanelOpen: true, decorPlacementKey: '', viewMode: false, viewPanelOpen: false, viewPreset: '' }, () => {
+    this.setData({ decorPanelOpen: true, decorPlacementKey: '', decorMiddleView: false, viewMode: false, viewPanelOpen: false, viewPreset: '' }, () => {
       this.resizeCanvas(true).then(() => this.frameWork(true)).catch(error => console.warn('布置预览画布尺寸失败', error))
     })
   },
@@ -1824,7 +2665,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const key = e.currentTarget.dataset.key
     if (!this.data.environmentOptions.some(item => item.key === key && item.on)) return
     this.decorPreviewKey = key
-    this.setData({ decorPlacementKey: '' })
+    this.onTouchEnd({ type: 'touchcancel' })
+    this.decorReturnView = null
+    this.setData({ decorPlacementKey: '', decorMiddleView: false })
     this.frameWork(true)
   },
 
@@ -1838,17 +2681,100 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.frameWork(true)
   },
 
-  placeDecorAt(t) {
-    const key = this.data.decorPlacementKey
-    if (!key || !this.walls?.[0] || !this.camera || !this.raycaster) return
-    this.scene.updateMatrixWorld(true)
+  onToggleDecorMiddleView() {
+    if (!this.data.decorPanelOpen || !this.camera) return
+    this.onTouchEnd({ type: 'touchcancel' })
+    this.cameraMove = this.workOrbit = null
+    if (this.data.decorMiddleView && this.decorReturnView) {
+      const saved = this.decorReturnView
+      this.camera.position.copy(saved.position); this.camera.quaternion.copy(saved.quaternion)
+      this.yaw = saved.yaw; this.pitch = saved.pitch; this.viewHome = saved.home
+      this.decorReturnView = null
+      this.setData({ decorMiddleView: false })
+    } else {
+      this.decorReturnView = { position: this.camera.position.clone(), quaternion: this.camera.quaternion.clone(), yaw: this.yaw, pitch: this.pitch, home: (this.viewHome || this.cameraHome).clone() }
+      this.viewHome = new THREE.Vector3(0, 1.45, .8)
+      this.camera.position.copy(this.viewHome); this.camera.lookAt(new THREE.Vector3(-2, 1.45, -1))
+      this.yaw = this.camera.rotation.y; this.pitch = this.camera.rotation.x
+      this.setData({ decorMiddleView: true })
+    }
+    this.cameraPhase = this.data.phase
     this.camera.updateMatrixWorld()
-    this.raycaster.setFromCamera(new THREE.Vector2(t.x / this.width * 2 - 1, 1 - t.y / this.height * 2), this.camera)
-    const hit = this.raycaster.intersectObject(this.walls[0])[0]
-    if (!hit) return wx.showToast({ title: '请点后墙空白处', icon: 'none' })
+  },
+
+  beginDecorDrag(t) {
+    this.cancelDecorDrag()
+    let key = this.data.decorPlacementKey
+    if (!key && this.decorGroup) {
+      this.scene.updateMatrixWorld(true); this.camera.updateMatrixWorld()
+      this.raycaster.setFromCamera(new THREE.Vector2(t.x / this.width * 2 - 1, 1 - t.y / this.height * 2), this.camera)
+      const frames = this.decorGroup.children.filter(o => ART_LAYOUT[o.name])
+      const hit = this.raycaster.intersectObjects(frames, true)[0]
+      for (let node = hit?.object; node && node !== this.decorGroup; node = node.parent) if (ART_LAYOUT[node.name]) { key = node.name; break }
+    }
+    if (!key) return false
+    this.setData({ decorPlacementKey: key })
+    const frame = this.decorGroup?.getObjectByName(key)
+    if (frame) this.decorDragFrame = { frame, position: frame.position.clone(), quaternion: frame.quaternion.clone() }
+    this.previewDecorAt(t)
+    return true
+  },
+
+  cancelDecorDrag() {
+    const saved = this.decorDragFrame
+    if (saved) { saved.frame.position.copy(saved.position); saved.frame.quaternion.copy(saved.quaternion) }
+    this.decorDragFrame = this.decorDragPoint = null
+    this.decorPanAt = null
+  },
+
+  advanceDecorDrag(now) {
+    const g = this.gesture
+    if (!this.data.decorMiddleView || g?.kind !== 'decorPlace' || !g.last) { this.decorPanAt = now; return }
+    const dt = Math.min(.05, Math.max(0, (now - (this.decorPanAt || now)) / 1000))
+    this.decorPanAt = now
+    const edge = g.last.x < 28 ? -1 : g.last.x > this.width - 28 ? 1 : 0
+    if (edge) { this.dragCamera(edge * .7 * dt / .0045, 0); this.previewDecorAt(g.last) }
+  },
+
+  decorWallPoint(t) {
+    const key = this.data.decorPlacementKey
+    if (!key) return null
+    const found = wallPointFromTouch(THREE, this, t)
+    if (!found) return null
+    const { point, wallId, center } = found
+    const save = getApp().globalData.save || {}, occupied = (save.owned || []).filter(k => ART_LAYOUT[k])
+    if (!canPlaceArt(key, point.x, point.y, save.artPositions || {}, occupied, wallId)) return null
+    const pose = artTransform(key, { [key]: point }), frame = ART_LAYOUT[key], half = new THREE.Vector3(frame.width / 2, frame.height / 2, .022)
+    if (wallId === 'left' || wallId === 'right') [half.x, half.z] = [half.z, half.x]
+    const position = new THREE.Vector3(...pose.position), box = new THREE.Box3(position.clone().sub(half), position.clone().add(half))
+    let blocked = false
+    this.scene.traverse(o => {
+      if (!o.visible || !(o.userData.collisionBox || /^(cabinet|back-wall-shelf.*)$/.test(o.name))) return
+      const obstacle = o.userData.collisionBox || new THREE.Box3().setFromObject(o)
+      const first = this.raycaster.ray.intersectBox(obstacle, new THREE.Vector3())
+      if (box.intersectsBox(obstacle) || (first && first.distanceTo(this.raycaster.ray.origin) < center.distanceTo(this.raycaster.ray.origin) - .04)) blocked = true
+    })
+    return blocked ? null : point
+  },
+
+  previewDecorAt(t) {
+    const point = this.decorWallPoint(t)
+    this.decorDragPoint = point
+    const frame = this.decorDragFrame?.frame
+    if (point && frame) {
+      const pose = artTransform(this.data.decorPlacementKey, { [this.data.decorPlacementKey]: point })
+      frame.position.fromArray(pose.position); frame.rotation.set(0, pose.yaw, 0)
+    }
+    return point
+  },
+
+  placeDecorAt(t) {
+    const key = this.data.decorPlacementKey, point = this.decorWallPoint(t)
+    if (!point) { this.cancelDecorDrag(); return wx.showToast({ title: '请选门窗、柜架之外的墙面空白处', icon: 'none' }) }
     const app = getApp()
-    const result = storage.setArtPosition(app.globalData.save || {}, key, Number(hit.point.x.toFixed(3)), Number(hit.point.y.toFixed(3)))
-    if (result.error) return wx.showToast({ title: result.error, icon: 'none' })
+    const result = storage.setArtPosition(app.globalData.save || {}, key, point.x, point.y, point.wallId)
+    if (result.error) { this.cancelDecorDrag(); return wx.showToast({ title: result.error, icon: 'none' }) }
+    this.decorDragFrame = this.decorDragPoint = null
     app.globalData.save = result.save
     this.setData({ decorPlacementKey: '' })
     this.refreshDecor()
@@ -1873,7 +2799,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   refreshDecor(afterUpdate) {
     const save = getApp().globalData.save || {}
-    const environmentOptions = storage.environmentOptions(save).map(item => ({ ...item, movable: !!ART_LAYOUT[item.key] }))
+    const environmentOptions = storage.environmentOptions(save)
+      .map(item => ({ ...item, movable: !!ART_LAYOUT[item.key] }))
     const active = {}
     for (const item of environmentOptions) active[item.key] = item.on
     const positions = save.artPositions || {}
@@ -1889,7 +2816,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   selectMaterial(key, options, field) {
     const option = options.find(item => item.key === key)
-    if (!option || this.data.pendingMaterial || this.data.transitionTitle) return
+    if (!option || this.data.pendingMaterial) return
     if (option.owned) return this.setData({ [field]: key })
     const item = getItem(key)
     if (!item) return
@@ -1947,6 +2874,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   dispose() {
     this._disposed = true
+    // 任务二/三：动画对象与液柱随页面一起释放
+    this._pourAnim = null
+    this._ovenAnim = null
+    this._pouring = false
+    this._defaultView = false
+    this._ovenFocus = false
+    this.hideBatterStream()
     clearTimeout(this.paperTimer)
     clearTimeout(this.transitionTimer)
     clearTimeout(this.resizeTimer)
@@ -1973,10 +2907,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.plantDecor = null
     }
     const retainedTextures = [this.fruitAtlas, ...Object.values(this.decorTextures || {})].filter(Boolean)
-    if (this.bakeTimer) {
-      clearInterval(this.bakeTimer)
-      this.bakeTimer = null
-    }
+    this.clearBakeTimers()
     if (this.stopLoop) {
       this.stopLoop()
       this.stopLoop = null

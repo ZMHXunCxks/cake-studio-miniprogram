@@ -21,7 +21,6 @@
       <view class="enter" bindtap="goKitchen"><view>{{resume ? '继续做蛋糕' : '开始接单'}} <text>→</text></view></view>
       <view class="shop-enter" bindtap="goShop"><view>材料商城</view></view>
     </view>
-    <view class="footer">进度自动保存 <text>·</text> 本地单机 <text>·</text> v{{version}}</view>
   </view>
   <view wx:if="{{starterRewardNotice}}" class="starter-reward">
     <view><view class="notice-title">初始奖励 +1000 金币已到账</view></view>

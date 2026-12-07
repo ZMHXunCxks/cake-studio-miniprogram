@@ -6,6 +6,7 @@ const { mergeGeometries } = require('../libs/gltf-geometry-utils.js')
 const { loadCanvasImage } = require('./canvas-image.js')
 const { cakeGeometry, cakeSliceGeometry } = require('./cake-geometry.js')
 const { buildTurntable, buildDrawerSet, buildPackage, buildEggTray } = require('./runtime-models.js')
+const { COUNTER_Z, fitShelfItems } = require('./scene-kitchen.js')
 
 function texture(sample, size = 128) {
   const bytes = new Uint8Array(size * size * 4)
@@ -105,23 +106,20 @@ function createAssetKit(scene) {
     const remove=o=>{if(o){o.removeFromParent();disposeScene(o)}}
     // Named legacy construction slots; never infer interactive parts from dimensions.
     for(const name of ['legacy-worktop','legacy-table-body','legacy-ingredient-shelf','counter-cloth','legacy-contact-shadow'])remove(ctx.scene.getObjectByName(name))
-    ctx.scene.add(this.create('table'))
+    const counterTable = this.create('table')
+    counterTable.position.z = COUNTER_Z
+    ctx.scene.add(counterTable)
     // 台面下三组抽屉：参考图的外框 + 木纹内芯 + 铜色杯形拉手
-    ctx.scene.add(buildDrawerSet(this.textures[0]))
-    const shelf=this.create('shelf');shelf.position.set(0,1.35,-1.3);ctx.scene.add(shelf)
+    const drawerSet = buildDrawerSet(this.textures[0])
+    drawerSet.position.z = COUNTER_Z
+    ctx.scene.add(drawerSet)
+    // The one long shelf is built with room geometry; do not install the old model shelf.
     for(const [b,name]of[[ctx.bowlA,'bowl_a'],[ctx.bowlB,'bowl_b']]){remove(b.group.children[0]);b.group.add(this.create(name))}
-    // 四件原料改用低模 + 贴图重建：删除旧外壳与残留件（封条/蓝带/旧盖），保留液位内柱
-    for(const name of ['flour','milk','oil']){
-      const group=ctx.ingredients.items[name]
-      const keep=ctx.ingredients.contents[name]&&ctx.ingredients.contents[name].mesh
-      for(const child of group.children.slice())if(child!==keep)remove(child)
-      const shell=buildPackage(name)
-      if(shell){group.add(shell);group.userData.cap=shell.userData.cap||null}
-    }
+    // 四件原料直接用 GLB 自带外壳（折口纸袋 / 山墙奶盒 / 油瓶 / 蛋托），
+    // 之前用程序化低模替换，效果反而更差，这里不再替换。
     const eggs=ctx.ingredients.items.eggs
-    for(const child of eggs.children.slice())if(!ctx.ingredients.eggMeshes.includes(child))remove(child)
-    eggs.add(buildEggTray())
     for(const egg of ctx.ingredients.eggMeshes){egg.material.roughness=.86;egg.material.bumpMap=crumb;egg.material.bumpScale=.00006}
+    fitShelfItems(THREE, ctx.ingredients)
     const replaceChildren=(target,name)=>{for(const child of target.children.slice())remove(child);const root=this.create(name);for(const child of root.children.slice())target.add(child);target.userData.assetModel=name}
     for(const [target,name]of[[ctx.oven.group,'oven'],[ctx.scale,'scale'],[ctx.whisk,'whisk'],[ctx.bag,'piping_bag'],[ctx.nozzle,'nozzle'],[ctx.spatula,'spatula'],[ctx.serrated,'serrated']]){
       if(target.isMesh)continue
@@ -160,37 +158,13 @@ function createAssetKit(scene) {
     // The existing nozzle reference is a Mesh. Replace its geometry without replacing identity.
     const nozzleRoot=this.create('nozzle'),nozzleMesh=nozzleRoot.getObjectByProperty('isMesh',true)
     ctx.nozzle.geometry.dispose();ctx.nozzle.geometry=nozzleMesh.geometry;ctx.nozzle.material=nozzleMesh.material;ctx.nozzle.userData.assetModel='nozzle'
-    // Production rotates the nozzle Mesh around Z; keep its native axial geometry.
-    const fold=new THREE.Group()
-    fold.visible=false
-    fold.name='fold-tool'
-    const foldGrip=new THREE.Mesh(new THREE.CylinderGeometry(.008,.011,.078,16),wood)
-    foldGrip.position.y=.112
-    fold.add(foldGrip)
-    const silicone=new THREE.MeshStandardMaterial({color:0xfff0d7,roughness:.68})
-    const neck=new THREE.Mesh(new THREE.CylinderGeometry(.008,.009,.026,12),silicone)
-    neck.position.y=.064
-    fold.add(neck)
-    const bladeOutline=new THREE.Shape()
-    bladeOutline.moveTo(-.019,.008)
-    bladeOutline.quadraticCurveTo(-.028,.010,-.025,.025)
-    bladeOutline.lineTo(-.017,.059)
-    bladeOutline.quadraticCurveTo(-.014,.070,-.008,.073)
-    bladeOutline.lineTo(.008,.073)
-    bladeOutline.quadraticCurveTo(.014,.070,.017,.059)
-    bladeOutline.lineTo(.025,.025)
-    bladeOutline.quadraticCurveTo(.028,.010,.019,.008)
-    bladeOutline.closePath()
-    const blade=new THREE.Mesh(new THREE.ExtrudeGeometry(bladeOutline,{depth:.007,bevelEnabled:true,bevelThickness:.002,bevelSize:.002,bevelSegments:2,steps:1}),silicone)
-    blade.position.z=-.0035
-    fold.add(blade)
-    ctx.whisk.add(fold)
-    for(const child of ctx.whisk.children)if(child!==fold)child.userData.whiskOnly=true
+    // R5：原 fold-tool 硅胶刮刀已移除。它挂在打蛋器下靠每帧切换显隐，帧序会让它
+    // 残留在称料、搅蛋黄糊、打蛋白等不该出现的阶段。翻拌继续用打蛋器表现。
     ctx.oven.glowMat=ctx.oven.group.getObjectByName('oven_inner_glow').material
     ctx.oven.lampMat=ctx.oven.group.getObjectByName('status_lamp').material
-    // 首次进入就点亮炉内暖光（原来从未赋值，沿用 GLB 近黑色）
-    ctx.oven.glowMat.color.setHex(0x8a4418)
-    ctx.oven.lampMat.color.setHex(0x8a7a55)
+    // 首次进入就点亮炉内暖光（原来从未赋值，沿用 GLB 近黑色）。暗态与 kitchen.js 的 OVEN_DARK 一致。
+    ctx.oven.glowMat.color.setHex(0x1c0e07)
+    ctx.oven.lampMat.color.setHex(0x5c584e)
     for(const child of ctx.turntable.children.slice())if(child!==ctx.cake)remove(child)
     const turn=buildTurntable();turn.position.y=.9;ctx.turntable.add(turn)
     const pan=this.create('pan_model').getObjectByProperty('isMesh',true)
@@ -239,7 +213,10 @@ function createAssetKit(scene) {
 }
 async function loadKitchenAssets(page) {
   const start=Date.now()
-  const buffer=await new Promise((resolve,reject)=>wx.getFileSystemManager().readFile({filePath:'/pages/kitchen/models/kitchen-kit.glb',success:r=>resolve(r.data),fail:e=>reject(new Error('本地厨房模型读取失败：'+e.errMsg))}))
+  // 模型以 Brotli 压缩包纳包：.glb 不在微信上传后缀白名单内，.br 在。
+  const fsm=wx.getFileSystemManager()
+  if(!fsm.readCompressedFile)return Promise.reject(new Error('当前微信版本不支持读取压缩模型，请升级微信后重试'))
+  const buffer=await new Promise((resolve,reject)=>fsm.readCompressedFile({filePath:'/pages/kitchen/models/kitchen-kit.glb.br',compressionAlgorithm:'br',success:r=>resolve(r.data),fail:e=>reject(new Error('本地厨房模型读取失败：'+e.errMsg))}))
   const gltf=await new GLTFLoader().parseAsync(new Uint8Array(new Uint8Array(buffer)).buffer,'')
   const kit=createAssetKit(gltf.scene)
   for(const [name,file]of [['cakeCrust','cake-crust.jpg'],['cakeCrumb','cake-crumb.jpg']]){

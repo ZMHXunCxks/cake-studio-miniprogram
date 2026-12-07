@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>第五轮修复 · AI 自执行技术说明</title>
+<style>
+@page { size: A4; margin: 16mm 15mm; }
+body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.2pt; line-height: 1.62; color: #2a211b; }
+h1 { font-size: 19pt; margin: 0 0 4mm; color: #3c5445; border-bottom: 2.5px solid #a16e51; padding-bottom: 3mm; }
+h2 { font-size: 13.5pt; margin: 7mm 0 2.5mm; color: #3c5445; border-left: 4px solid #a16e51; padding-left: 3mm; }
+h3 { font-size: 11.2pt; margin: 4.5mm 0 1.8mm; color: #6b4a36; }
+h4 { font-size: 10.4pt; margin: 3mm 0 1.2mm; color: #6b4a36; }
+p { margin: 1.6mm 0; }
+ul, ol { margin: 1.5mm 0 1.5mm 5.5mm; padding: 0; }
+li { margin: 0.9mm 0; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 9pt; background: #f4efe6; padding: 0.4mm 1mm; border-radius: 2px; word-break: break-all; }
+pre { font-family: Consolas, "Courier New", monospace; font-size: 8.6pt; background: #f4efe6; border-left: 3px solid #c9b9a2; padding: 2.2mm 3mm; margin: 2mm 0; white-space: pre-wrap; word-break: break-all; line-height: 1.5; }
+table { width: 100%; border-collapse: collapse; margin: 2.2mm 0; font-size: 9.2pt; }
+th, td { border: 0.6px solid #cbbfae; padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+th { background: #efe7da; color: #3c5445; font-weight: 600; }
+.meta { color: #7a6a58; font-size: 9.2pt; margin-bottom: 4mm; }
+.rule { background: #fbf3e6; border: 1px solid #e0c79a; border-left: 4px solid #c98a2c; padding: 2.5mm 3mm; margin: 2.5mm 0; }
+.warn { background: #fdeeed; border: 1px solid #e6b5ae; border-left: 4px solid #c0452f; padding: 2.5mm 3mm; margin: 2.5mm 0; }
+.ok { background: #eef5ee; border: 1px solid #b7d0b7; border-left: 4px solid #4a7a4a; padding: 2.5mm 3mm; margin: 2.5mm 0; }
+.ask { background: #eef2f8; border: 1px solid #b3c4dc; border-left: 4px solid #3d6aa0; padding: 2.5mm 3mm; margin: 2.5mm 0; }
+.tag { display: inline-block; font-size: 8.4pt; padding: 0.3mm 1.6mm; border-radius: 2px; color: #fff; margin-right: 1.5mm; }
+.t-new { background: #c0452f; } .t-mod { background: #c98a2c; } .t-del { background: #7a6a58; }
+.avoid { page-break-inside: avoid; }
+.small { font-size: 8.8pt; color: #6d5f50; }
+</style>
+</head>
+<body>
+
+<h1>第五轮修复 · AI 自执行技术说明</h1>
+<div class="meta">
+手作蛋糕坊（微信小程序）· 文档版本 v1 · 2026-12-07<br>
+本文件是<strong>待审核稿</strong>：审核通过前不改任何游戏代码。排查阶段只跑了只读探针，存档已恢复并逐键核对一致。
+</div>
+
+<h2>0. 执行铁律</h2>
+<div class="rule">
+<ol>
+<li><strong>只改白名单里的文件与函数</strong>（见第 6 节）。白名单之外一律不动，包括看起来"顺手能改"的样式和文案。</li>
+<li><strong>先取证再改</strong>：每项改动前后都要有模拟器实际数据或截图；<strong>取证必须走 <code>renderFrame()</code> 并检查 <code>lastRenderError</code> / <code>renderPaused</code></strong>（上一轮就是绕过帧循环取证，漏掉了切片崩溃）。</li>
+<li><strong>存档</strong>：任何验证前先备份当次真实数据，验证后恢复并<strong>逐键核对</strong>；金币、等级、已购从头到尾不得变化。</li>
+<li><strong>不打包、不提交 Git、不上传</strong>，除非用户另行要求。</li>
+<li><strong>性能红线不变</strong>：像素比上限 2、不开实时阴影、<code>setData</code> ≤ 2 次/秒、<code>onHide</code> 停帧、<code>onUnload</code> 释放 renderer。</li>
+<li><strong>不新增模型、不改 GLB</strong>；不改存档格式、商品键、价格、结算逻辑。</li>
+<li><strong>偏离文档必须说明</strong>：文档推荐方案实测做不出来时，先用备选方案并在交付时说明原因，不得擅自扩大改动范围。</li>
+<li>交付后把本轮结论追加到 <code>.workbuddy/memory/2026-12-07.md</code>。</li>
+</ol>
+</div>
+
+<h2>1. 本轮任务清单</h2>
+<table>
+<tr><th style="width:8%">编号</th><th style="width:30%">任务</th><th>一句话现状</th><th style="width:12%">难度</th></tr>
+<tr><td>T1</td><td>去掉底部诊断提示文字，并检查整个游戏还有没有别的调试残留</td><td>上一轮加的临时诊断条还在，<strong>所有阶段的提示语都被它顶掉</strong></td><td>低（纯删除）</td></tr>
+<tr><td>T2</td><td>倒面糊改成"先大面积倒、最后一点点倒"的渐变</td><td>现在是<strong>匀速</strong>：碗倾角一次到位、液面线性下降、模具线性上涨、液柱粗细不变</td><td>中</td></tr>
+<tr><td>T3</td><td>开烤箱门时镜头也要过去</td><td>镜头<strong>确实在转</strong>，但<strong>门先开完、镜头后到</strong>，且只转不拉近</td><td>中（含 1 个决策点）</td></tr>
+<tr><td>T4</td><td>挤了花也要能放装饰</td><td>奶油花已经不挡了，<strong>真正拦路的是"写字通道"</strong>，它占了可放区域的 58.6%</td><td>中（含 1 个决策点）</td></tr>
+</table>
+
+<h2>2. T1 去掉诊断提示文字 + 全游戏排查</h2>
+
+<h3>2.1 现状证据</h3>
+<p>用户截图里底部那行深色小字（<code>19:38:41 start 收到=是 坐标=…</code>）是上一轮为排查"第二层夹心不能挤奶油"加的临时诊断。<strong>它不是只出现在某个阶段</strong>——代码里它顶替了提示语本身：</p>
+<pre>&lt;!-- miniprogram/pages/kitchen/kitchen.wxml 第 79–83 行 --&gt;
+&lt;view class="hud hud-tip" wx:if="{{!error &amp;&amp; !admireMode}}"&gt;
+  &lt;text wx:if="{{!decorPanelOpen &amp;&amp; (phase==='weigh'||… )}}" class="prep-tag"&gt;备料 {{subStep}}/5 · &lt;/text&gt;
+  &lt;text wx:if="{{debugLine}}" class="debug-text"&gt;{{debugLine}}&lt;/text&gt;
+  &lt;text wx:else&gt;{{layerBusy ? '…' : (decorPanelOpen ? '…' : tip)}}&lt;/text&gt;
+&lt;/view&gt;</pre>
+<p>只要 <code>debugLine</code> 非空，<strong>正常的 <code>tip</code> 提示语就不显示</strong>。用户截图 1（备料阶段）和截图 3（装饰阶段）都印证了这一点。</p>
+
+<h3>2.2 全游戏排查结果（已扫全项目）</h3>
+<table>
+<tr><th style="width:26%">位置</th><th style="width:34%">内容</th><th>处理</th></tr>
+<tr><td><code>kitchen.js</code> L94–97</td><td><code>DEBUG_TOUCH</code> 常量 + 两行说明注释</td><td>删</td></tr>
+<tr><td><code>kitchen.js</code> L275</td><td><code>data.debugLine: ''</code> 字段</td><td>删</td></tr>
+<tr><td><code>kitchen.js</code> L2392–2431</td><td><code>noteDebug()</code> 整个方法（含 <code>createSelectorQuery</code> 元素 rect 比对）</td><td>删</td></tr>
+<tr><td><code>kitchen.js</code> 触摸入口 13 处</td><td><code>onTouchStart</code> 6 处、<code>onTouchMove</code> 6 处、<code>onTouchEnd</code> 1 处的 <code>if (DEBUG_TOUCH) this.noteDebug(…)</code></td><td>删（<strong>只删这一行</strong>，不改任何判断逻辑）</td></tr>
+<tr><td><code>kitchen.wxml</code> L81</td><td><code>&lt;text wx:if="{{debugLine}}" class="debug-text"&gt;</code>，以及 L82 的 <code>wx:else</code> 要改回普通 <code>&lt;text&gt;</code></td><td>删节点 + L82 去掉 <code>wx:else</code></td></tr>
+<tr><td><code>kitchen.wxss</code> L116–117</td><td>注释 + <code>.debug-text{…}</code> 样式</td><td>删</td></tr>
+<tr><td><code>pages/canvas-test/</code></td><td>历史遗留的 WebGL 测试页（<code>test-hud</code> 文案"如果你能看到这行字…"</td><td><strong>不在 <code>app.json</code> 的 pages / subPackages 里</strong>，玩家进不去，本轮<strong>不动</strong></td></tr>
+</table>
+<div class="ok">
+<strong>排查结论</strong>：全项目（<code>miniprogram/</code> 下所有 wxml / wxss / js，排除 <code>libs/three.js</code>）扫过 <code>debug|调试|诊断|临时|收到=|坐标=|命中=|gesture=|守卫=|console.log|debugger|TODO|FIXME</code>，<strong>调试残留只有上面这 7 处，全部在厨房页</strong>；首页、商城、试摆页干净。厨房页的诊断条会出现在<strong>每一个阶段</strong>（因为它挂在常驻的 <code>hud-tip</code> 上），所以用户说"多个画面都有"。
+</div>
+
+<h3>2.3 改法</h3>
+<ol>
+<li>按 2.2 表格逐项删除，<strong>纯删除，不新增任何逻辑</strong>。</li>
+<li>删除后 <code>tip</code> 提示语恢复显示（这是用户真正要的效果：底部重新出现正常操作提示）。</li>
+<li>注意：删掉 L82 的 <code>wx:else</code> 后要确认 <code>hud-tip</code> 里只剩一个 <code>&lt;text&gt;</code>，避免样式塌陷。</li>
+</ol>
+
+<h3>2.4 验收标准</h3>
+<ul>
+<li>全项目 grep <code>DEBUG_TOUCH|noteDebug|debugLine|debug-text</code> → <strong>0 命中</strong>。</li>
+<li>模拟器走一遍备料→烤胚→组装→装饰，<strong>每个阶段底部都显示正常中文提示语</strong>，没有任何英文/数字诊断串。</li>
+<li>触摸功能不受影响：称料、分蛋、搅拌、挤奶油、抹面、摆装饰、写字全部照常。</li>
+<li>画布高度<strong>不应因删除而变化</strong>（诊断文字与提示语同在一个 <code>text</code> 位置，删除后行数变少，画布可能略变高——需实测记录）。</li>
+</ul>
+
+<h2>3. T2 倒面糊改成"先大面积、最后一点点"</h2>
+
+<h3>3.1 现状证据（模拟器实测，<code>build/_r5-probe.cjs</code>）</h3>
+<p>当前实现是<strong>匀速</strong>：碗倾角在端碗阶段就一次转到位，之后<strong>整个倒的过程中倾角、液柱粗细都不变</strong>，碗内液面和模具液面都是线性。</p>
+<table>
+<tr><th style="width:12%">时间</th><th style="width:14%">碗倾角(rad)</th><th style="width:14%">碗内液面</th><th style="width:14%">模具液面</th><th style="width:12%">液柱</th><th>说明</th></tr>
+<tr><td>0–1137ms</td><td>0</td><td>0.063</td><td>0.02</td><td>隐</td><td>镜头回默认机位（1.2s）</td></tr>
+<tr><td>1525ms</td><td>-0.6255</td><td>0.063</td><td>0.02</td><td>隐</td><td>端碗中</td></tr>
+<tr><td>1898ms</td><td>-1.6704</td><td>0.063</td><td>0.02</td><td>隐</td><td>端碗到位</td></tr>
+<tr><td>2285ms</td><td><strong>-1.75（已到底）</strong></td><td>0.0488</td><td>0.2591</td><td>显</td><td>开始倒</td></tr>
+<tr><td>2660ms</td><td>-1.75</td><td>0.0300</td><td>0.6000</td><td>显</td><td>倒到一半</td></tr>
+<tr><td>3046ms</td><td>-1.75</td><td>0.0109</td><td>0.9464</td><td>显</td><td>快倒完</td></tr>
+<tr><td>3422ms</td><td>-0.9798</td><td>0.0081</td><td>0.9982</td><td>隐</td><td>回正</td></tr>
+</table>
+<p>关键问题：<strong>碗在开始倒之前就已经倾斜到最大角度</strong>，倒的过程中倾角不变；液柱粒径固定 <code>.016</code>；液面是线性（每 375ms 降 0.019、涨 0.34）。所以看起来像"一根等粗的柱子匀速灌进去"，不像真实倒面糊。</p>
+<p>用户截图 2 的观感：模具已经<strong>满杯</strong>了，但碗还斜着、液柱还在，<strong>看着像倒完了还在倒</strong>。</p>
+
+<h3>3.2 真实倒面糊的样子（设计依据）</h3>
+<ul>
+<li><strong>先大口倒</strong>：碗里料多、倾角大，液柱粗、流量大，模具液面涨得快。</li>
+<li><strong>越倒越慢</strong>：碗里料变少，液柱变细、流量变小，模具液面涨得慢。</li>
+<li><strong>最后一点点</strong>：碗几乎倒空，倾角继续加大，液柱变成细线甚至断续滴落，模具液面慢慢涨到满。</li>
+<li><strong>倒完才回正</strong>：模具满了、液柱断了，碗才回正放回秤上。</li>
+</ul>
+
+<h3>3.3 改法</h3>
+<p>把倒的阶段从"匀速"改成<strong>"流量递减 + 倾角递增 + 液柱变细"</strong>三件事同步，全部在 <code>advancePourIntoPan</code> 内完成，<strong>不新增模型、不改液柱机制</strong>。</p>
+
+<h4>（1）时间轴：倒的阶段从 1.1s 拉长到约 2.2s</h4>
+<table>
+<tr><th style="width:16%">阶段</th><th style="width:14%">时长</th><th>内容</th></tr>
+<tr><td>镜头回默认机位</td><td>1200ms</td><td>不变（<code>PHASE_CAMERA_MS</code>）</td></tr>
+<tr><td>端碗</td><td>800ms</td><td>不变</td></tr>
+<tr><td><strong>倒面糊</strong></td><td><strong>2200ms（原 1100ms）</strong></td><td>分三段，见下表</td></tr>
+<tr><td>回正放回</td><td>700ms</td><td>不变</td></tr>
+<tr><td><strong>合计</strong></td><td><strong>约 4.9s（原 3.8s）</strong></td><td>—</td></tr>
+</table>
+
+<h4>（2）倒的阶段内部：进度 <code>u</code>（0→1）映射成"已倒出的量" <code>poured</code></h4>
+<p>用一条<strong>前快后慢</strong>的曲线，让"已倒出量"先快后慢：</p>
+<pre>// u 是时间进度 0→1；poured 是已倒出的体积比例 0→1
+// 前 35% 时间倒出约 70% 的量，后 65% 时间只倒剩下的 30%
+const poured = u < .35
+  ? (u / .35) * .70
+  : .70 + Math.pow((u - .35) / .65, 1.6) * .30</pre>
+<table>
+<tr><th style="width:16%">时间段</th><th style="width:16%">时间占比</th><th style="width:18%">倒出量</th><th style="width:16%">液柱粗细</th><th>碗倾角</th></tr>
+<tr><td>大口倒</td><td>0–35%</td><td>0 → 70%</td><td>粗（粒径 <code>.022</code>，粒子全部显示）</td><td>从 <code>-1.15</code> 缓慢加到 <code>-1.45</code></td></tr>
+<tr><td>收细</td><td>35–75%</td><td>70% → 93%</td><td>中（粒径 <code>.014</code>）</td><td><code>-1.45</code> → <code>-1.70</code></td></tr>
+<tr><td>最后一点点</td><td>75–100%</td><td>93% → 100%</td><td>细（粒径 <code>.008</code>，只显示 1/3 粒子，形成断续滴落感）</td><td><code>-1.70</code> → <code>-1.85</code></td></tr>
+</table>
+
+<h4>（3）碗内液面与模具液面都按 <code>poured</code> 走（不再按时间线性）</h4>
+<pre>// 碗内液面：从 level0 降到 .008
+updateBowlFill(batter, a.level0 + (.008 - a.level0) * poured)
+// 模具内液面：从 .02 涨到 targetScale
+this.cake.scale.y = Math.max(.02, targetScale * poured)</pre>
+<p>这样"碗里少多少"和"模具里多多少"始终<strong>同步</strong>，不会出现截图 2 里"模具满了碗还斜着倒"的观感。</p>
+
+<h4>（4）液柱粗细按段变化</h4>
+<ul>
+<li><code>ensureBatterStream</code> 里粒子数 80 不变，<strong>只改 <code>material.size</code> 和可见粒子数</strong>。</li>
+<li>可见粒子数：用 <code>geometry.setDrawRange(0, n)</code>，大口倒 <code>n=80</code>、收细 <code>n=54</code>、最后一点点 <code>n=26</code>。</li>
+<li><code>material.size</code> 按上表三档取值，<strong>每帧直接设</strong>，不做插值（档位之间的跳变在 2.2s 内只发生两次，不突兀）。</li>
+<li><strong>不新增材质、不新增 draw call</strong>（还是同一个 <code>THREE.Points</code>）。</li>
+</ul>
+
+<h4>（5）端碗阶段倾角要改</h4>
+<p>现在端碗阶段就把倾角转到 <code>-1.75</code>（最大），导致"还没倒就已经斜到底"。改为<strong>端碗只转到 <code>-1.15</code></strong>，剩下的角度在倒的过程中逐步加大（见上表）。</p>
+<pre>// 端碗阶段（原 TILT = -1.75）
+const TILT_START = -1.15
+bowl.rotation.z = a.homeRot.z + TILT_START * e
+// 倒的阶段：倾角随 u 从 TILT_START 递增到 TILT_END = -1.85
+const TILT_END = -1.85
+bowl.rotation.z = a.homeRot.z + TILT_START + (TILT_END - TILT_START) * u</pre>
+<div class="warn">
+<strong>注意</strong>：<code>updateBatterStream</code> 里液柱起点用的是碗口局部坐标 <code>(.112, .078, 0)</code>，<strong>倾角变化后这个点会跟着碗转</strong>，液柱起点仍然正确（因为用的是 <code>bowl.localToWorld</code>）。但倾角从 <code>-1.15</code> 到 <code>-1.85</code> 变化时，<strong>液柱起点会移动约 3cm</strong>，需实测确认液柱始终落在模具内、不断在模具外。
+</div>
+
+<h3>3.4 验收标准</h3>
+<ul>
+<li>倒的阶段实测：<strong>碗倾角单调递增</strong>（<code>-1.15</code> → <code>-1.85</code>），不是先到底再保持。</li>
+<li><strong>碗内液面与模具液面严格同步</strong>：任一采样点两者比例之和恒等于 1（允许 0.02 误差）。</li>
+<li>液柱粒径实测出现<strong>三个不同档位</strong>（<code>.022</code> / <code>.014</code> / <code>.008</code>），可见粒子数 80 / 54 / 26。</li>
+<li>倒完（<code>poured=1</code>）时模具液面 = <code>targetScale</code>、碗内液面 = <code>.008</code>、液柱隐藏，<strong>之后碗才回正</strong>。</li>
+<li>截图取证：<strong>大口倒 / 收细 / 最后一点点 / 回正</strong>四张，模具液面高度明显不同。</li>
+<li><code>lastRenderError</code> 为空、<code>renderPaused: false</code>。</li>
+<li>中断行为不变：<code>onHide</code> / <code>onUnload</code> 直接跳到结束态，按 <code>bake</code> 存断点。</li>
+</ul>
+
+<h2>4. T3 开烤箱门时镜头也要过去</h2>
+
+<h3>4.1 现状证据（模拟器实测）</h3>
+<p>镜头<strong>确实在转</strong>，但有两个问题：</p>
+<table>
+<tr><th style="width:12%">时间</th><th style="width:14%">门角度(rad)</th><th style="width:14%">yaw</th><th style="width:14%">pitch</th><th style="width:12%">镜头移动中</th><th>说明</th></tr>
+<tr><td>0–1159ms</td><td>0</td><td>0.0654</td><td>-0.1182</td><td>否</td><td>预热 1.2s，镜头不动</td></tr>
+<tr><td>1534ms</td><td><strong>1.2759（门已开 73%）</strong></td><td>-0.0014</td><td>-0.1555</td><td>是</td><td><strong>门开了一大半，镜头才刚起步</strong></td></tr>
+<tr><td>1907ms</td><td><strong>1.75（门已全开）</strong></td><td>-0.1609</td><td>-0.2448</td><td>是</td><td>门全开，镜头才转了 56%</td></tr>
+<tr><td>2297ms</td><td>1.75</td><td>-0.2936</td><td>-0.3171</td><td>是</td><td>模具飞入中</td></tr>
+<tr><td>2672ms</td><td>1.6642</td><td>-0.3022</td><td>-0.3217</td><td>否</td><td>镜头到位，开始关门</td></tr>
+<tr><td>3060ms</td><td>0.0417</td><td>-0.3022</td><td>-0.3217</td><td>否</td><td>门已关</td></tr>
+<tr><td>3448ms 起</td><td>0</td><td>-0.2516 → 0.054</td><td>—</td><td>是</td><td>进 <code>baking</code>，镜头<strong>转回默认</strong></td></tr>
+</table>
+<p><strong>问题一（时序）</strong>：门 500ms 就开完，镜头 1200ms 才开始转完。<strong>玩家看到门"自己就开了"，镜头才慢慢跟上</strong>，所以感觉"镜头没过去"。</p>
+<p><strong>问题二（幅度）</strong>：镜头只转了 yaw <code>0.0654 → -0.3022</code>（约 21°），pitch 下压约 12°，机位<strong>完全不动</strong>（始终 <code>[0.05, 1.5, 1.26]</code>）。按上一轮用户的选择"只转向不拉近"实现，但现在用户说"镜头也要过去"——<strong>"过去"通常意味着要拉近</strong>。</p>
+<div class="ask">
+<strong>决策点 A（需要你拍板）</strong>：开门时镜头要"过去"到什么程度？<br>
+<strong>A1（推荐）</strong>：<strong>先转镜头、门后开</strong>——把开门推迟到镜头到位之后，玩家先看到镜头转向烤箱、再看到门打开；同时<strong>拉近到烤箱</strong>（机位移动），门打开/模具飞入/关门三个动作都看得清。播完再回默认机位。<br>
+<strong>A2</strong>：<strong>只改时序、不拉近</strong>——镜头先转到位再开门，但机位仍不动（保持上一轮"不放大"的决定）。改动小，但烤箱在画面里仍偏小。<br>
+<strong>A3</strong>：<strong>只拉近、不改时序</strong>——门和镜头同时动，但镜头拉近。仍有"门先开完镜头才到"的问题。
+</div>
+
+<h3>4.2 改法（按 A1 写；选 A2/A3 时按注释调整）</h3>
+
+<h4>（1）时序：镜头先到位，门后开</h4>
+<pre>// advanceOvenAnim(now) 现有常量
+const OPEN_MS = 500, FLY_MS = 900, CLOSE_MS = 500, DOOR_OPEN = 1.75
+// 改为
+const CAM_MS = 700          // 镜头转向烤箱（比 PHASE_CAMERA_MS 短，避免拖沓）
+const OPEN_MS = 500         // 开门
+const FLY_MS = 900          // 模具飞入
+const CLOSE_MS = 500        // 关门
+const DOOR_OPEN = 1.75
+
+// 阶段划分：0–CAM_MS 只动镜头；CAM_MS 之后才开门
+const elapsed = now - a.start
+if (elapsed &lt; CAM_MS) return                    // 镜头在 frameWork 里自己走，这里什么都不做
+const t1 = elapsed - CAM_MS
+if (t1 &lt; OPEN_MS) { /* 开门，缓动同原实现 */ return }
+const t2 = t1 - OPEN_MS
+if (t2 &lt; FLY_MS) { /* 飞入，同原实现 */ return }
+const t3 = t2 - FLY_MS
+if (t3 &lt; CLOSE_MS) { /* 关门，同原实现 */ return }
+this.finishOvenAnim()</pre>
+<p><code>playOvenIn</code> / <code>playOvenOut</code> 里把 <code>this.frameWork(true, PHASE_CAMERA_MS)</code> 改成 <code>this.frameWork(true, 700)</code>，与 <code>CAM_MS</code> 一致。</p>
+<p>入炉总时长从 1.9s 变为 <strong>2.6s</strong>；出炉同理。</p>
+
+<h4>（2）镜头拉近（仅 A1 / A3）</h4>
+<p><code>workView()</code> 的 <code>_ovenFocus</code> 分支从 <code>lookOnly</code> 改成<strong>带机位的近景</strong>：</p>
+<pre>// 现状（kitchen.js L901–904）
+if (this._ovenFocus &amp;&amp; this.oven &amp;&amp; this.oven.group) {
+  const target = this.oven.group.localToWorld(new THREE.Vector3(0, .125, .185))
+  return { target, lookOnly: true }
+}
+// 改为
+if (this._ovenFocus &amp;&amp; this.oven &amp;&amp; this.oven.group) {
+  const target = this.oven.group.localToWorld(new THREE.Vector3(0, .125, .185))
+  return { target, span: .62, phi: 1.02, pitchLimits: [.38, 1.16], yawLimit: 1.26, minRadius: .52 }
+}</pre>
+<p><code>span: .62</code> 让烤箱门（宽约 0.4m）在画面里占较大比例；<code>minRadius: .52</code> 保证不会贴得太近穿模。<strong>具体数值需实测调整</strong>，目标是：门全开时门板、模具飞入轨迹、门把手都在画面内。</p>
+<div class="warn">
+<strong>拉近的已知风险</strong>：拉近后烤箱门向下翻开（<code>DOOR_OPEN = 1.75</code> rad ≈ 100°）时门板会伸到台面下方，<strong>可能穿出台面或被画面裁掉</strong>。需实测截图确认；若穿模，把 <code>phi</code> 调小（俯视角度更大）或把 <code>span</code> 加大（拉远一点）。
+</div>
+
+<h4>（3）烘烤开始后镜头回默认（保持现状）</h4>
+<p>实测显示进 <code>baking</code> 后镜头会转回默认（yaw 回到 <code>0.054</code>），这是原有行为（<code>finishOvenAnim</code> 里 <code>_ovenFocus = false</code>）。<strong>本轮不改</strong>——烘烤期间玩家要看整间厨房的暖光变化。</p>
+
+<h3>4.3 验收标准</h3>
+<ul>
+<li>实测时间线：<strong>门角度开始变化时，镜头移动已完成 ≥ 90%</strong>（不再出现"门开完镜头才到"）。</li>
+<li>镜头到位时（<code>CAM_MS</code> 结束）：门角度 = 0、模具仍在转盘上、<code>lastRenderError</code> 为空。</li>
+<li>若选 A1/A3：机位<strong>确实发生变化</strong>（不再是 <code>[0.05, 1.5, 1.26]</code>），且门全开时门板完整在画面内、<strong>不穿台面</strong>。</li>
+<li>截图取证：<strong>镜头转向中 / 门全开 / 模具飞入 / 关门后</strong>四张。</li>
+<li>出炉反向同样先转镜头再开门；出炉后蛋糕尺寸恢复为 1（上一轮修过的 bug 不能复发）。</li>
+<li><code>finishOvenAnim</code> 里 <code>setOvenDoor(0)</code> 与 <code>_ovenFocus = false</code> 仍执行；<code>onRestart</code> / <code>dispose</code> 的归位逻辑不变。</li>
+</ul>
+
+<h2>5. T4 挤了花也要能放装饰</h2>
+
+<h3>5.1 现状证据：拦路的不是奶油花，是"写字通道"</h3>
+<p>上一轮已经改过"奶油花不挡装饰"（<code>spotBlockReason</code> 里装饰阶段跳过 <code>isRosette</code>），<strong>但用户的截图 3 仍然放不上</strong>，提示是<strong>"这里要写字，挪开一点就好"</strong>——这是<strong>写字通道</strong>在拦，不是奶油花。</p>
+<p>模拟器实测（<code>build/_r5-probe.cjs</code>，装饰阶段、当前装饰 <code>heartPick</code> 半径 <code>.026</code>、顶面半径 <code>.157</code>）：</p>
+<pre>顶面落点图（O=可放  W=写字通道拦  C=太挤  x=出界  .=蛋糕外）
+行 = z（远 → 近），列 = x（左 → 右），每格 2cm
+  z=-0.14 .....xxxxx.....
+  z=-0.12 ...xxOOOOOxx...
+  z=-0.10 ..xOOOOOOOOOx..
+  z=-0.08 .xOOOOOOOOOOOx.
+  z=-0.06 .xOWWWOOOOOOOx.
+  z=-0.04 xOOWWWWWOOOOOOx
+  z=-0.02 xOWWWWWWWWOOOOx
+  z= 0    xOWWWWWWWWWWWOx
+  z= 0.02 xWWWWWWWWWWWWOx
+  z= 0.04 xWWWWWWWWWWWOOx
+  z= 0.06 .WWWWWWWWWWWOx.
+  z= 0.08 .xWWWWWWWWWWOx.
+  z= 0.10 ..xOOWWWWWWOx..
+  z= 0.12 ...xxOOWWWWx...
+  z= 0.14 .....xxxxW.....
+
+统计：可放 58 格，写字通道拦 82 格，太挤 0 格
+<strong>写字通道占可放区域的 58.6%</strong></pre>
+<p>通道判定（<code>finishing.js</code> L122–130）：</p>
+<pre>const lane = local.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.wishBearing)
+const tallDecoration = this.data.phase === 'deco' &amp;&amp; (this.data.decoType === 'candle' || getItem(this.data.decoType)?.cat === 'deco')
+const piping = this.data.phase === 'pipe'
+const frontClearance = piping ? .032 : tallDecoration ? .115 : .052
+if (Math.abs(lane.x) &lt; (piping ? .080 : .105) &amp;&amp; lane.z &gt; (piping ? -.032 : -.04) &amp;&amp; lane.z &lt; frontClearance)
+  return '这里要写字，挪开一点就好'</pre>
+<p>装饰阶段通道宽 <code>±0.105</code>（21cm）、纵深从 <code>-0.04</code> 到 <code>+0.052</code>（高装饰到 <code>+0.115</code>），<strong>几乎占了蛋糕顶面中央一整条</strong>。挤满奶油花之后，剩下能放装饰的地方本就不多，再被通道切掉近六成，所以"挤了花就放不了装饰"。</p>
+<p>另外实测发现：<code>wishBearing</code> 在第一次放置时冻结为 <code>-38.1</code>（转盘角度 38.1），<strong>通道朝向跟着转盘走</strong>，玩家转了转盘之后通道位置会变，容易"明明这里刚还能放，现在不行了"。</p>
+
+<h3>5.2 为什么要有写字通道</h3>
+<p>通道是给最后一步"写祝福"留位置：祝福文字（<code>wishPlane</code>，尺寸 <code>.128 × .035</code>）或巧克力牌（<code>chocolateBoard</code>，<code>.132 × .036</code>）要落在顶面中央，如果装饰压在那里，<strong>文字会被装饰挡住或穿模</strong>。所以通道不能简单删掉。</p>
+
+<div class="ask">
+<strong>决策点 B（需要你拍板）</strong>：怎么处理写字通道与装饰的矛盾？<br>
+<strong>B1（推荐）</strong>：<strong>通道只在"写字模式为巧克力牌"时保留</strong>——巧克力牌是立起来的（<code>plaque</code>，<code>rotation.x = -.63</code>），不占顶面平面，装饰压不住它；只有"写在奶油面上"（<code>wishMode === 'cake'</code>）才需要留通道。玩家默认用巧克力牌时，装饰<strong>可以放在任何位置</strong>；选了"写在蛋糕上"才提示留位置。<br>
+<strong>B2</strong>：<strong>通道大幅缩小</strong>——宽度从 <code>±0.105</code> 收到 <code>±0.066</code>（刚好容纳 <code>.128</code> 宽的文字），纵深从 <code>[-0.04, 0.052]</code> 收到 <code>[-0.02, 0.022]</code>。通道占比从 58.6% 降到约 20%，但仍有中间一条不能放。<br>
+<strong>B3</strong>：<strong>装饰可以放通道里，写字时自动避让</strong>——装饰阶段完全不拦通道；进入写字阶段时，把压在文字范围内的装饰<strong>自动往外挪</strong>（或抬到文字上方）。体验最自由，但需要新增"挪动已有装饰"的逻辑，风险最高。<br>
+<strong>B4</strong>：<strong>装饰阶段不拦，只在写字那一刻检查</strong>——摆放时全部放行，点「写上祝福」时如果文字范围被装饰压住，弹提示"这里有装饰，挪开一点或改用巧克力牌"。改动最小，但玩家可能摆完才发现写不了。
+</div>
+
+<h3>5.3 改法（按 B1 写；选其他方案时按注释调整）</h3>
+<p><strong>B1 的具体实现</strong>：在 <code>spotBlockReason</code> 的通道判定里加一个条件——<strong>只有当订单最终会用"写在奶油面上"的方式时才拦</strong>。</p>
+<pre>// finishing.js spotBlockReason(local)
+const piping = this.data.phase === 'pipe'
+// 新增：装饰阶段，只有「写在奶油面上」才需要留通道；巧克力牌是立着的，不占平面
+const needsLane = this.data.phase !== 'deco' || this.data.wishMode === 'cake'
+if (needsLane) {
+  const lane = local.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.wishBearing)
+  const tallDecoration = this.data.phase === 'deco' &amp;&amp; (this.data.decoType === 'candle' || getItem(this.data.decoType)?.cat === 'deco')
+  const frontClearance = piping ? .032 : tallDecoration ? .115 : .052
+  if (Math.abs(lane.x) &lt; (piping ? .080 : .105) &amp;&amp; lane.z &gt; (piping ? -.032 : -.04) &amp;&amp; lane.z &lt; frontClearance)
+    return '这里要写字，挪开一点就好'
+}</pre>
+<div class="ok">
+<strong>已查清：<code>wishMode</code> 默认值就是 <code>'plaque'</code>（巧克力铭牌）</strong>——<code>kitchen.js</code> L290 初始值 <code>wishMode:'plaque'</code>，L2373 重置时也是 <code>'plaque'</code>。所以 <strong>B1 不需要改默认值</strong>，只需在 <code>spotBlockReason</code> 里加条件即可生效：玩家默认用巧克力牌时装饰可以放任何位置，只有主动切到"蛋糕表面写字"才需要留通道。
+</div>
+<p><strong>B1 的配套</strong>：写字阶段如果玩家中途把模式切到"写在蛋糕上"（<code>onWishMode</code>），此时通道里可能已经有装饰。<code>applyWish</code> 需要<strong>检测文字范围是否被装饰压住</strong>，压住就提示"这里有装饰，挪开一点或改用巧克力牌"，<strong>不要静默穿模</strong>。检测方法：把 <code>wishPlane</code> 的矩形范围（<code>.128 × .035</code>，按 <code>wishBearing</code> 旋转）投影到顶面局部坐标，遍历 <code>decoGroup.children</code> 里 <code>isDecoration</code> 的物件，看是否落在矩形内（用各自 <code>userData.radius</code> 做外扩）。</p>
+
+<h3>5.4 验收标准</h3>
+<ul>
+<li>装饰阶段实测：<strong>挤满 13 朵奶油花后</strong>，在顶面任意位置（含正中央、通道范围内）点放装饰，<strong>都能摆上</strong>（B1 方案下 <code>wishMode</code> 为 <code>plaque</code> 时）。</li>
+<li>压在花上时<strong>自动垫高到花顶</strong>（沿用上一轮 <code>rosetteSupport</code>），不穿模；水果类装饰下落动画落在花顶高度。</li>
+<li>装饰之间<strong>仍不许重叠</strong>（同一处重点仍提示"这里有些挤"）。</li>
+<li>出界、靠边太近的限制不变。</li>
+<li>写字阶段：模式为"写在蛋糕上"且通道被装饰压住时，<strong>有明确提示且不穿模</strong>；模式为巧克力牌时正常写入。</li>
+<li>截图取证：<strong>挤满花后点在正中央 / 点在花上 / 点在空位</strong>三张，装饰都正常显示。</li>
+<li>落点统计复测：通道占比从 58.6% 降到目标值（B1 目标 <strong>0%</strong>，B2 目标约 20%）。</li>
+</ul>
+
+<h2>6. 文件白名单与禁止改动清单</h2>
+
+<h3>6.1 允许改动（白名单）</h3>
+<table>
+<tr><th style="width:36%">文件</th><th style="width:14%">任务</th><th>允许改动的范围</th></tr>
+<tr><td><code>miniprogram/pages/kitchen/kitchen.js</code></td><td>T1 T2 T3</td><td>T1：删 <code>DEBUG_TOUCH</code> / <code>noteDebug</code> / <code>data.debugLine</code> / 13 处 <code>noteDebug</code> 调用；T2：<code>playPourIntoPan</code> / <code>advancePourIntoPan</code> / <code>updateBatterStream</code> / <code>ensureBatterStream</code>；T3：<code>advanceOvenAnim</code> / <code>playOvenIn</code> / <code>playOvenOut</code> / <code>workView</code> 的 <code>_ovenFocus</code> 分支</td></tr>
+<tr><td><code>miniprogram/pages/kitchen/kitchen.wxml</code></td><td>T1</td><td>只删 L81 的 <code>debug-text</code> 节点、L82 的 <code>wx:else</code></td></tr>
+<tr><td><code>miniprogram/pages/kitchen/kitchen.wxss</code></td><td>T1</td><td>只删 L116–117 注释与 <code>.debug-text</code> 样式</td></tr>
+<tr><td><code>miniprogram/pages/kitchen/finishing.js</code></td><td>T4</td><td><code>spotBlockReason</code> 的通道判定；<code>applyWish</code> 新增"文字范围被装饰压住"检测。<strong>不需要改 <code>wishMode</code> 默认值</strong>（已确认默认 <code>'plaque'</code>）</td></tr>
+<tr><td><code>build/verify-n7-craft-steps.cjs</code></td><td>T2 T3</td><td>仅当断言因时序变化失败时，按新实现更新断言（保留原意）</td></tr>
+</table>
+
+<h3>6.2 禁止改动</h3>
+<ul>
+<li><strong>不新增模型、不改 <code>kitchen-kit.glb</code>、不改任何 <code>core/</code> 下的建模与材质代码</strong>（<code>material-kit.js</code> / <code>kitchen-assets.js</code> / <code>scene-kitchen.js</code> / <code>bakery-room.js</code> / <code>cake-decor.js</code> / <code>bowl-fill.js</code>）。</li>
+<li><strong>不改存档格式</strong>（<code>core/storage.js</code>）、商品键、价格、库存、结算逻辑、评分公式。</li>
+<li><strong>不改</strong> <code>app.json</code>、<code>project.config.json</code>、AppID、<code>miniprogramRoot</code>。</li>
+<li><strong>不改</strong>首页、商城、试摆页的任何文件。</li>
+<li><strong>不动</strong> <code>pages/canvas-test/</code>（未注册的死页面，本轮不清理）。</li>
+<li><strong>不改</strong> R6 烤箱灯光、门光晕、台面暖光斑的实现。</li>
+<li><strong>不改</strong> 抹面贴图蒙版、切片、翻拌、打发、称料、分蛋等已有玩法逻辑。</li>
+<li><strong>不改</strong> 上一轮已修好的：切片崩溃修复、按住连挤、挤满花可摆装饰（<code>rosetteSupport</code>）、称料/装花嘴镜头转向。</li>
+<li><strong>不打包、不 commit、不 push、不上传</strong>。</li>
+</ul>
+
+<h2>7. 需要你拍板的决策点</h2>
+<table>
+<tr><th style="width:8%">编号</th><th style="width:22%">问题</th><th>选项</th></tr>
+<tr><td>A</td><td>开门时镜头"过去"到什么程度</td><td><strong>A1（推荐）</strong>先转镜头再开门 + 拉近到烤箱 ｜ A2 只改时序不拉近 ｜ A3 只拉近不改时序</td></tr>
+<tr><td>B</td><td>写字通道与装饰的矛盾</td><td><strong>B1（推荐）</strong>只在"写在奶油面上"时留通道（默认改用巧克力牌）｜ B2 通道大幅缩小 ｜ B3 装饰可放通道、写字时自动避让 ｜ B4 摆放不拦、写字时检查</td></tr>
+</table>
+<div class="rule">
+<strong>文档里标"推荐"的方案，实现时仍要再验一次可行性</strong>（上一轮任务三的方案 A 就是实测做不出来才改用方案 B）。实测做不到时，先用备选方案并在交付时说明原因，<strong>不要擅自扩大改动范围或悄悄换方案</strong>。
+</div>
+
+<h2>8. 验证方式</h2>
+<ol>
+<li><strong>编译检查</strong>：<code>node --check</code> 全部改动文件。</li>
+<li><strong>模拟器取证</strong>（服务端口 9420 已开启）：<code>build/_r5-verify.cjs</code>，走<strong>真实流程</strong>（不跳阶段），输出到 <code>build/r5-20261207/</code>。</li>
+<li><strong>必须检查</strong> <code>lastRenderError</code> 与 <code>renderPaused</code>（上一轮的教训）。</li>
+<li><strong>门禁</strong>：<code>build/verify-kitchen-regressions.cjs</code>（厨房回归）+ <code>build/verify-n7-craft-steps.cjs</code>（工艺步骤专项）。</li>
+<li><strong>存档</strong>：验证前备份、验证后恢复、逐键核对一致。</li>
+<li><strong>未验证项必须如实标注</strong>：实体真机、完整接单到出品通关、重新打包上传。</li>
+</ol>
+
+<h2>附录 A · 本轮实测数据</h2>
+<h3>A.1 倒面糊（现状，匀速）</h3>
+<pre>镜头回默认机位 0–1200ms → 端碗 1200–2000ms（倾角 0 → -1.75）→ 倒 2000–3100ms（倾角保持 -1.75，
+液面 0.063 → 0.008 线性，模具 0.02 → 0.998 线性，液柱粒径固定 .016）→ 回正 3100–3800ms
+入模动画总计约 3.8s；碗内液面每 375ms 降 0.019，模具每 375ms 涨 0.34</pre>
+
+<h3>A.2 入炉镜头（现状）</h3>
+<pre>预热 0–1200ms（镜头不动）→ 门 1200–1700ms 打开（镜头 1200–2400ms 移动）
+门全开时刻（1700ms）镜头只转了 56%；镜头到位（2400ms）时门已开始关
+yaw 0.0654 → -0.3022（约 21°），pitch -0.1182 → -0.3217（约 12°）
+机位全程 [0.05, 1.5, 1.26] 不变（只转不拉近）
+进 baking 后镜头转回默认（yaw 回到 0.054）</pre>
+
+<h3>A.3 装饰阶段落点统计（现状）</h3>
+<pre>装饰 heartPick，半径 .026；顶面半径 .157；扫描步长 2cm
+可放 58 格 / 写字通道拦 82 格 / 太挤 0 格 → 通道占可放区 58.6%
+wishBearing = -38.1（第一次放置时冻结），转盘角度 38.1</pre>
+
+<h2>附录 B · 排查脚本与代码锚点</h2>
+<table>
+<tr><th style="width:34%">路径</th><th>说明</th></tr>
+<tr><td><code>build/_r5-probe.cjs</code></td><td>本轮只读探针（倒面糊曲线 / 入炉镜头 / 装饰落点统计），<strong>未改项目代码</strong></td></tr>
+<tr><td><code>build/r5-20261207/probe.json</code></td><td>探针原始数据（41 个倒面糊采样、36 个入炉采样、落点图）</td></tr>
+<tr><td><code>build/r5-20261207/storage-before.json</code></td><td>探针前的存档备份（已恢复并核对一致）</td></tr>
+<tr><td><code>kitchen.js</code> L94–97 / L275 / L2392–2431</td><td>T1 待删的诊断代码</td></tr>
+<tr><td><code>kitchen.js</code> L1442–1533</td><td>T2 入模动画（<code>playPourIntoPan</code> / <code>advancePourIntoPan</code> / <code>finishPourIntoPan</code>）</td></tr>
+<tr><td><code>kitchen.js</code> L1535–1568</td><td>T2 液柱（<code>ensureBatterStream</code> / <code>updateBatterStream</code> / <code>hideBatterStream</code>）</td></tr>
+<tr><td><code>kitchen.js</code> L1572–1704</td><td>T3 烤箱门与飞入（<code>ensureOvenDoor</code> / <code>setOvenDoor</code> / <code>playOvenIn</code> / <code>playOvenOut</code> / <code>advanceOvenAnim</code> / <code>finishOvenAnim</code>）</td></tr>
+<tr><td><code>kitchen.js</code> L897–904</td><td>T3 <code>workView()</code> 的 <code>_ovenFocus</code> 分支</td></tr>
+<tr><td><code>finishing.js</code> L122–140</td><td>T4 <code>spotBlockReason</code>（通道判定 + 拥挤判定）</td></tr>
+<tr><td><code>finishing.js</code> L398–466</td><td>T4 <code>applyWish</code>（祝福文字/巧克力牌写入）</td></tr>
+</table>
+
+<h2>附录 C · 已知的坑（本轮排查踩到的）</h2>
+<ul>
+<li><strong>本机 <code>m.reLaunch()</code> 会超时</strong>（<code>timeout waiting for automator response</code>），<code>navigateTo</code> 正常。自动化脚本进页面一律用 <code>navigateTo</code>。</li>
+<li>取证必须走 <code>renderFrame()</code> 并检查 <code>lastRenderError</code> / <code>renderPaused</code>，绕过帧循环会漏掉渲染异常（上一轮切片崩溃就是这么漏的）。</li>
+<li>整页截图 <code>m.screenshot()</code> 在某些时机也会超时，取证优先用 <code>shotScene</code>（画布 <code>toDataURL</code>）。</li>
+<li>探针把局部坐标投影成屏幕点时，<strong>y 要用奶油面的实际高度</strong>（约 <code>.146</code>），用错会落到蛋糕外导致误判。</li>
+</ul>
+
+<div class="small" style="margin-top:8mm;border-top:1px solid #d8cdbb;padding-top:2.5mm">
+本文档为待审核稿。审核通过前不改任何游戏代码。排查阶段只跑了只读探针 <code>build/_r5-probe.cjs</code>，存档已恢复并逐键核对一致（金币、等级、已购未变，断点回到 weigh）。
+</div>
+
+</body>
+</html>

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>桌角楔形残留突出 · 交给 Codex 的执行说明</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei","PingFang SC",sans-serif; color:#2a211c; font-size:10.5pt; line-height:1.65; margin:0; background:#fff; }
+  h1 { font-size:22pt; margin:0 0 4px; letter-spacing:-.5px; }
+  h2 { font-size:14pt; margin:24px 0 10px; padding-bottom:6px; border-bottom:2px solid #8B5E3C; color:#5a3722; }
+  h3 { font-size:11.5pt; margin:14px 0 6px; color:#7a4a2a; }
+  p { margin:6px 0; }
+  .cover { padding:26px 0 6px; }
+  .kicker { font-size:9.5pt; letter-spacing:2px; color:#b08a4e; text-transform:uppercase; }
+  .sub { color:#6b5a4e; font-size:11pt; margin-top:6px; }
+  .meta { margin-top:12px; font-size:9.5pt; color:#7a6a5c; }
+  .rule { height:3px; background:linear-gradient(90deg,#8B5E3C,#d9b382,#fff); margin:16px 0; }
+  table { width:100%; border-collapse:collapse; margin:8px 0 14px; font-size:9.5pt; }
+  th,td { border:1px solid #e2d6c8; padding:6px 8px; vertical-align:top; }
+  th { background:#f6eee2; color:#5a3722; font-weight:600; text-align:left; }
+  tr:nth-child(even) td { background:#fbf8f3; }
+  code,pre { font-family:Consolas,"Courier New",monospace; }
+  code { background:#f4ece0; padding:1px 4px; border-radius:3px; font-size:9pt; }
+  pre { background:#2c211b; color:#f3e6d4; padding:10px 12px; border-radius:6px; font-size:8.5pt; line-height:1.5; white-space:pre-wrap; }
+  .warn { border-left:4px solid #c0392b; background:#fdf3f1; padding:10px 12px; margin:12px 0; }
+  .note { border-left:4px solid #b08a4e; background:#fbf6ec; padding:10px 12px; margin:12px 0; }
+  .quote { border:1px solid #d8c9b4; background:#fcfaf6; padding:10px 12px; margin:10px 0; font-size:9.5pt; line-height:1.68; }
+  h4 { font-size:10.5pt; margin:10px 0 4px; color:#5a3a22; }
+  .figrow { display:flex; gap:12px; margin:10px 0 6px; }
+  .fig { flex:1; }
+  .fig img { width:100%; border-radius:6px; border:1px solid #e2d6c8; display:block; }
+  .cap { font-size:8.5pt; color:#7a6a5c; margin-top:4px; }
+  ul,ol { margin:6px 0 10px 18px; padding:0; }
+  li { margin:3px 0; }
+  .pb { page-break-before:always; }
+  .tag { display:inline-block; font-size:8pt; padding:1px 6px; border-radius:10px; background:#f0e3cf; color:#7a4a2a; margin-right:4px; }
+  .out { color:#9a8b7d; }
+  .fullfig { margin: 12px 0 6px; text-align:center; }
+  .fullfig img { width:100%; max-height:225mm; object-fit:contain; border:1px solid #e2d6c8; border-radius:6px; background:#faf6f0; }
+  .fullfig .cap { margin-top:6px; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="kicker">Handoff · v1.0 · 2026-12-04 晚（接续 R1-R3 修复 · 单项残留 · 执行协议）</div>
+  <h1>桌角楔形残留突出修复</h1>
+  <div class="sub">范围 1 项（R4）· 沿用 R3 已验证的取证纪律 · 先定位后修复</div>
+  <div class="meta">项目：手作蛋糕坊（微信小程序 · three.js r160）　当前版本 0.4.8　厨房目录 2035KB / 2048KB</div>
+  <div class="rule"></div>
+
+  <div class="warn">
+    <b>执行边界（先读这条）</b><br>
+    上一轮三项修复已完成：R1 墙面亮度还原、R2 绿植重建、R3 桌角尖刺（sun-on-counter 光斑 z 中心平移 -0.08 对齐桌板，前缘 8cm 大尖刺已消除，<b>右侧桌角已确认干净</b>）。<br>
+    本轮<b>只做一项</b>：R4 —— 桌子<b>左前角</b>仍有一块<b>半透明楔形突出</b>（用户红圈标注），修掉它。<br>
+    <b>其余一切不动</b>：光带的走向与条纹形状、收口圆柱、抽屉、木架、吊顶、面包柜、绿植、墙面、相机、灯光数量、玩法、UI。<br>
+    范围外的一律不改；要动先提问。<br>
+    <b>证据要求</b>：定位证据 + 对照实验截图 + 数值，不接受"已改好"这类文字结论。
+  </div>
+</div>
+
+<h2>0　阅读与执行协议（动手前必须完成）</h2>
+<div class="warn">
+<ol style="margin:6px 0 0">
+  <li><b>先完整读完 0–5 全部章节</b>，尤其 §3 取证纪律。</li>
+  <li>读完后<b>先不要改任何文件</b>，只回复：① 问题复述 ② 取证计划 ③ 最多 3 条缺信息问题。</li>
+  <li><b>取证完成、拿到定位结论后停下报告</b>，等用户确认修复方式再动代码（与 R3 流程一致）。</li>
+  <li>修复完成按 §5 格式回报，等确认后才算结束。</li>
+  <li>文档没写到的情况：<b>停下来问</b>。不许"顺手优化"范围外的东西。</li>
+  <li>不许改玩法、存档、UI、相机、灯光数量；不发布、不上传、不 commit。</li>
+</ol>
+</div>
+
+<h2>1　现状与用户标注</h2>
+<div class="figrow">
+  <div class="fig">
+    <img src="ref/fix-r4-wedge.png" alt="R4 红圈标注">
+    <div class="cap">用户截图（R3 修复后）：红圈处为桌子左前角外侧的<b>半透明楔形突出</b>——桌板左端棱线外伸出一小块淡色楔状区域，"隐隐约约"</div>
+  </div>
+</div>
+<p>描述：突出物<b>半透明</b>、边缘渐淡，从桌板左前角向左（外侧）延伸，位于桌板左端棱线上方/外侧；右侧桌角经 R3 后已干净，暂未发现同样问题（本轮须左右两角都复核）。</p>
+
+<h2>2　已知技术事实（R3 取证结论，直接可用）</h2>
+<table>
+  <tr><th style="width:26%">对象</th><th>数据（来自 build/r3-* 取证文件与源码）</th></tr>
+  <tr><td>桌板 oak_worktop</td><td>worldBounds x [-1.200, +1.200]，y [0.820, 0.900]，z [-0.680, +0.520]；前缘已经门 1 收口圆角（r=0.010，圆柱轴心 y=0.89 z=0.51）</td></tr>
+  <tr><td>光斑 sun-on-counter</td><td>PlaneGeometry 2.4×1.2，中心 [0, tableTop+0.004, <b>-0.08</b>]（R3 已平移），即 x ±1.200、y=0.904、z [-0.680, +0.520]——<b>与桌板矩形完全共边界</b>，仅高出桌面 4mm</td></tr>
+  <tr><td>光斑材质</td><td>ShaderMaterial transparent depthWrite=false；片元含 <code>frame=smoothstep(.012,.035,abs(win.x))*smoothstep(.010,.029,abs(abs(win.x)-.28))</code> 与 <code>edge.x*edge.y</code> 边缘渐变</td></tr>
+  <tr><td>已排除</td><td>收口端盖（cap-rays 对照：隐藏 roundover 尖刺仍在）、GLB 部件（table 子树排查无越界）</td></tr>
+</table>
+
+<div class="note">
+<b>两个待验证假说（按此顺序排查）：</b><br>
+<b>假说 A · 透视楔形</b>：光斑高出桌面 4mm 且与桌板共边界，斜视角下光斑边缘的半透明渐变在桌板左端棱线外侧形成透视楔形（几何重合但视觉突出）。验证：隐藏 sun-on-counter → 楔形应消失。<br>
+<b>假说 B · 圆角-矩形轮廓差</b>：桌板前缘经收口变圆角，光斑矩形前缘（直线）在左右两角超出圆角轮廓，突出小楔形。验证：隐藏 roundover / 单独对比前缘轮廓。<br>
+若两假说均不成立，继续 raycast 对红圈区域取证（命中 mesh 名、父级链、几何、包围盒），或排查桌板 GLB 贴图边缘（theme 通道）， 直到锁定唯一成因。
+</div>
+
+<div class="pb"></div>
+<h2 style="margin-top:0">3　取证纪律（照 R3 成功流程）</h2>
+<ol>
+  <li>从默认机位与近景机位向红圈区域发射线，列出命中 mesh、父级链、几何类型、包围盒，输出 <code>build/r4-raycast.json</code>。</li>
+  <li>逐一做<b>隐藏对照实验</b>并截图：隐藏 sun-on-counter / 隐藏 counter-front-roundover / 隐藏其他嫌疑，锁定"隐藏谁楔形消失"。</li>
+  <li>左右两角<b>都要</b>同姿态对比截图（<code>build/r4-corner-left.png</code> / <code>build/r4-corner-right.png</code>），确认右侧是否也有同样问题。</li>
+  <li>输出调查报告 <code>build/r4-investigation-report.json</code>：唯一成因 + 支撑数值。<b>然后停下，等用户确认修复方式。</b></li>
+</ol>
+
+<h2>4　修复候选（确认成因后由用户选定，或按证据推荐其一）</h2>
+<table>
+  <tr><th style="width:12%">方案</th><th>做法</th><th>代价</th></tr>
+  <tr><td><b>A 缩进</b></td><td>光斑 footprint 相对桌板各边内缩 12~15mm（宽 2.4→约 2.37、深 1.2→约 1.18，或等比），避开棱线与圆角轮廓</td><td>光带离桌边稍远；改动一行</td></tr>
+  <tr><td><b>B 柔化边缘</b></td><td>光斑 shader 边缘渐变（edge 渐变宽度）加宽，让边界光更淡直至视觉消失；几何不动</td><td>光带边界变柔；只改 shader 常数</td></tr>
+  <tr><td><b>C 压平</b></td><td>光斑 y 从 0.904 降到 0.9005，贴住桌面消透视楔形</td><td>有 z-fighting 风险，需 polygonOffset 验证</td></tr>
+</table>
+<p>约束：光带的斜向条纹与整体形状保持可辨识；不改灯光数量、不改收口几何；若证据指向其他成因，先停下问。</p>
+
+<h2>5　硬指标与回报格式</h2>
+<table>
+  <tr><th style="width:40%">指标</th><th>要求</th></tr>
+  <tr><td>审核 / 回归</td><td>audit-final-look 13/13、verify-kitchen-regressions 40/40</td></tr>
+  <tr><td>draw call / tri</td><td>与 R3 后基线一致（不新增网格与材质）</td></tr>
+  <tr><td>验证截图</td><td>修复后左右两角同姿态近景 + 默认机位，楔形消失、光带自然</td></tr>
+  <tr class="out"><td>禁止</td><td>改相机 / 灯光数量 / 玩法 / 存档 / UI；改收口圆柱与桌板几何；动 GLB 文件；发布 / 上传 / commit</td></tr>
+</table>
+<pre>【R4 完成】
+改动文件：
+- （一行一个 + 改了什么）
+截图：
+- build/r4-*.png（说明每张看什么）
+数值证据：
+- （成因确认数据 / footprint 或 shader 参数前后 / draw call / tri）
+与文档偏差：
+- （无就写"无"）
+下一步：
+- 等确认</pre>
+
+<div class="note">
+<b>给 Codex 的首条指令（可直接粘贴）：</b><br>
+请先完整阅读 docs/修复-R4-桌角楔形突出-Codex执行说明.html 全文，然后按 §0 协议回复：问题复述、取证计划（含假说 A/B 验证顺序）、最多 3 条缺信息问题。先不要改任何文件。上一轮 R3 的取证文件在 build/r3-*.json 可直接复用。
+</div>
+
+</body>
+</html>

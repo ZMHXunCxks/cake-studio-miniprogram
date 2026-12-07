@@ -1,5 +1,6 @@
-const { paintedWall } = require('./painted-walls.js')
 // Four inward-facing walls share one atlas. Each quad samples only its own elevation.
+const { loadCanvasImage } = require('./canvas-image.js')
+
 function surfaceTexture(T, sample) {
   const size = 128
   const pixels = new Uint8Array(size * size * 4)
@@ -67,9 +68,40 @@ function buildRoom(T, scene, tableTop, wood) {
     return mesh
   }
   const walls = []
-  const width = 4.4, depth = 3.8, height = 2.65
+  const width = 5.2, depth = 4.6, height = 2.85
   const back = -1.5, front = back + depth, middle = (back + front) / 2
-  const wallMat = new T.MeshBasicMaterial({ color: 0xb08b6e, vertexColors: true, toneMapped: false, side: T.DoubleSide })
+  const wallMat = new T.MeshBasicMaterial({ toneMapped: false, side: T.DoubleSide })
+  // 方案 C：墙面只用平面贴图（整张效果图当背景），不再生成浮雕几何
+  const flatWall = (index, span) => {
+    const geo = new T.PlaneGeometry(span, height)
+    const u0 = (index % 2) * 0.5
+    const v0 = index < 2 ? 0.5 : 0
+    const uv = geo.attributes.uv
+    for (let i = 0; i < uv.count; i++) {
+      // 0.4995 而非 0.5：避免顶点落在图集格子边界（uv=1.0 会越界到下一格）
+      uv.setXY(i, u0 + uv.getX(i) * 0.4995, v0 + uv.getY(i) * 0.4995)
+    }
+    uv.needsUpdate = true
+    if (index === 1) {
+      // 窗墙缺墙脚线：复用后墙底部 17 像素，保持原画颜色、高度和零出墙厚度。
+      const skirtH = height * 17 / 512, edge = -height / 2 + skirtH
+      const positions = Array.from(geo.attributes.position.array), uvs = Array.from(uv.array)
+      positions[7] = positions[10] = edge
+      const topV = 0.5 + skirtH / height * 0.4995
+      uvs[5] = uvs[7] = topV
+      positions.push(-span / 2, edge, 0, span / 2, edge, 0,
+        -span / 2, -height / 2, 0, span / 2, -height / 2, 0)
+      uvs.push(0, topV, 0.4995, topV, 0, 0.5, 0.4995, 0.5)
+      const patched = new T.BufferGeometry()
+      patched.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+      patched.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+      patched.setIndex([0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5])
+      patched.computeVertexNormals()
+      geo.dispose()
+      return patched
+    }
+    return geo
+  }
   const faces = [
     ['shelves', width, [0,height/2,back], 0],
     ['window', depth, [-width/2,height/2,middle], Math.PI/2],
@@ -77,7 +109,7 @@ function buildRoom(T, scene, tableTop, wood) {
     ['door', width, [0,height/2,front], Math.PI]
   ]
   faces.forEach(([name, span, pos, yaw], index) => {
-    const wall = new T.Mesh(paintedWall(T, index, span, height), wallMat)
+    const wall = new T.Mesh(flatWall(index, span), wallMat)
     wall.name = name
     wall.position.set(...pos)
     wall.rotation.y = yaw
@@ -94,19 +126,81 @@ function buildRoom(T, scene, tableTop, wood) {
   grain.repeat.set(2,2)
   wood.color.setHex(0xffffff)
   wood.map = grain
-  const tile = surfaceTexture(T, (x,y) => {
-    const row=Math.floor(y/32), offset=row%2?32:0, boardX=(x+offset)%64
-    const grain=4*Math.sin(y*.42+Math.sin(x*.06)*1.2)+2*Math.sin(x*.74+y*.13)
-    const seam=boardX<2||y%32<2?18:0
-    return [128+grain-seam,78+grain*.72-seam*.72,46+grain*.48-seam*.42,255]
+  plane('floor', width,depth,[0,0,middle],[-Math.PI/2,0,0], new T.MeshStandardMaterial({color:0x7d4c2c,roughness:0.46,metalness:0.03}))
+  // 纯木吊顶：warm_oak 由现有材质流程接入 mat-wood.webp，不另建贴图。
+  const ceiling = plane('ceiling',width,depth,[0,height,middle],[Math.PI/2,0,0],
+    new T.MeshStandardMaterial({name:'warm_oak',color:0xffffff,roughness:0.62,metalness:0}))
+  // R6 候选 D：线性 RGB 乘色，固定暖光下呈更橙的木色。
+  ceiling.material.color.setRGB(4.66, 8.35, 19.32)
+  ceiling.material.userData.preserveWoodFinish = true
+  const ceilingUV = ceiling.geometry.attributes.uv
+  for (let i = 0; i < ceilingUV.count; i++) {
+    const u = ceilingUV.getX(i), v = ceilingUV.getY(i)
+    // 512px 木纹每米重复一次；木纹沿房间短边（z）铺设。
+    ceilingUV.setXY(i, v * depth, u * width)
+  }
+  ceilingUV.needsUpdate = true
+  // R2（N12 方案 B 已选定）：梁与檐口提亮到中间色，饱和度按用户要求再淡。
+  // 上一轮只收窄乘色通道差（[1.24,.95,.72]→[1.14,.95,.78]），实测平均差仅 0.20/255、
+  // 变化像素 0.0%，肉眼完全不可辨 —— 实际没解决问题。根因是共享木纹贴图本身饱和度 0.841，
+  // ACES + 暖光下材质乘色的影响被压缩到几乎无效（蓝通道乘 8 倍饱和度仅 0.851→0.764）。
+  // 现改为：给梁/檐口单独一份去饱和贴图副本（material-kit.js 的 loadDesaturatedWood），
+  // 乘色回到中性 [1,1,1]。顶面、货架、面包柜等共用原贴图的物体不受影响。
+  // 实测梁饱和度 0.851→0.743；再往上（去饱和 75%/88%）会发灰、失去木纹层次，故定在 60%。
+  const BEAM_DESATURATE = 0.6
+  const beamMat = new T.MeshStandardMaterial({ name: 'warm_oak', color: 0xffffff, roughness: 0.88 })
+  beamMat.color.setRGB(1, 1, 1)
+  beamMat.userData.preserveWoodFinish = true
+  beamMat.userData.desaturate = BEAM_DESATURATE
+  for (const [index, x] of [-1.5, 0, 1.5].entries()) {
+    const beam = new T.Mesh(new T.BoxGeometry(0.22, 0.075, depth), beamMat)
+    beam.name = `ceiling-beam-${index}`
+    beam.position.set(x, 2.775 + 0.075 / 2, middle)
+    room.add(beam)
+
+    // 吊灯已移除：只保留三根外露横梁，不安装吊灯。
+  }
+
+  // 板缝合为一个网格，避免每条缝增加一次绘制；不改变原顶面的封闭结构。
+  // R2：板缝按方案 B 加宽到 0.008、亮度比降到 0.5，让木板拼缝在抬头机位清晰可见。
+  const boardCount = 20, boardWidth = width / boardCount, seamWidth = 0.008
+  const seamPositions = [], seamIndices = []
+  for (let i = 1; i < boardCount; i++) {
+    const x = -width / 2 + i * boardWidth, base = seamPositions.length / 3
+    seamPositions.push(x-seamWidth/2,height-0.001,back, x+seamWidth/2,height-0.001,back,
+      x-seamWidth/2,height-0.001,front, x+seamWidth/2,height-0.001,front)
+    seamIndices.push(base,base+1,base+2, base+2,base+1,base+3)
+  }
+  const seamGeometry = new T.BufferGeometry()
+  seamGeometry.setAttribute('position',new T.Float32BufferAttribute(seamPositions,3))
+  seamGeometry.setIndex(seamIndices)
+  seamGeometry.computeVertexNormals()
+  const seamMat = beamMat.clone()
+  seamMat.color.copy(ceiling.material.color).multiplyScalar(0.5)
+  const seams = new T.Mesh(seamGeometry,seamMat)
+  seams.name = 'ceiling-board-seams'
+  seams.userData = {boardWidth,seamWidth}
+  room.add(seams)
+
+  // 檐口沿用梁的暖木纹与去饱和副本（与梁同值，保持尺寸、位置与数量）。
+  const corniceMat = new T.MeshStandardMaterial({ name: 'warm_oak', color: 0xffffff, roughness: 0.9 })
+  corniceMat.color.setRGB(1, 1, 1)
+  corniceMat.userData.preserveWoodFinish = true
+  corniceMat.userData.desaturate = BEAM_DESATURATE
+  const corniceH = 0.05, corniceD = 0.05
+  const corniceY = height - corniceH / 2
+  const corniceSpecs = [
+    [width, corniceD, 0, back + corniceD / 2],
+    [width, corniceD, 0, front - corniceD / 2],
+    [corniceD, depth, -width / 2 + corniceD / 2, middle],
+    [corniceD, depth, width / 2 - corniceD / 2, middle]
+  ]
+  corniceSpecs.forEach(([w, d, x, z], index) => {
+    const trim = new T.Mesh(new T.BoxGeometry(w, corniceH, d), corniceMat)
+    trim.name = `ceiling-cornice-${index}`
+    trim.position.set(x, corniceY, z)
+    room.add(trim)
   })
-  tile.colorSpace=T.SRGBColorSpace
-  tile.repeat.set(6,5)
-  plane('floor', width,depth,[0,0,middle],[-Math.PI/2,0,0], new T.MeshStandardMaterial({map:tile,roughness:0.9}))
-  const ceiling = grain.clone()
-  ceiling.needsUpdate = true
-  ceiling.repeat.set(2,6)
-  plane('ceiling',width,depth,[0,height,middle],[Math.PI/2,0,0],new T.MeshBasicMaterial({color:0xfff5df,map:ceiling}))
 
   // Project the same mullioned window onto both horizontal receivers, clipping at the table edge.
   const light = new T.ShaderMaterial({
@@ -124,7 +218,8 @@ function buildRoom(T, scene, tableTop, wood) {
     }`
   })
   plane('sun-on-floor',width,depth,[0,.002,middle],[-Math.PI/2,0,0],light)
-  plane('sun-on-counter',2.4,1.2,[0,tableTop+.004,0],[-Math.PI/2,0,0],light)
+  // R4：光斑高出桌面 4mm，斜视角下边缘会浮在桌板棱线外侧形成楔形；四边各内缩 15mm 收进桌板轮廓内。
+  plane('sun-on-counter',2.37,1.17,[0,tableTop+.004,-0.08],[-Math.PI/2,0,0],light)
   // A pair of soft light shafts ends at the counter and fades along the incoming rays.
   const shaftMat = new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,
@@ -142,4 +237,30 @@ function buildRoom(T, scene, tableTop, wood) {
   }
   return walls
 }
-module.exports = { buildRoom }
+
+async function applyFloorTexture(page, T) {
+  try {
+    const canvas = await page.getCanvas('#tex-floor')
+    if (page._disposed) return false
+    const image = await loadCanvasImage(canvas, '/pages/kitchen/images/floor-wood.webp')
+    if (page._disposed) return false
+    canvas.width = canvas.height = 1024
+    canvas.getContext('2d').drawImage(image, 0, 0, 1024, 1024)
+    const tile = new T.CanvasTexture(canvas)
+    tile.colorSpace = T.SRGBColorSpace
+    tile.wrapS = tile.wrapT = T.RepeatWrapping
+    tile.repeat.set(7, 6)
+    const material = page.scene.getObjectByName('floor').material
+    material.map = tile
+    material.color.setHex(0xffffff)
+    material.needsUpdate = true
+    page._floorTextureStatus = 'ready'
+    return true
+  } catch (error) {
+    page._floorTextureStatus = 'fallback'
+    console.warn('地板贴图加载失败，使用胡桃色地板', error.message)
+    return false
+  }
+}
+
+module.exports = { buildRoom, applyFloorTexture }

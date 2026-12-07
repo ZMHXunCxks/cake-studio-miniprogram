@@ -4,21 +4,23 @@ const THREE = require('../libs/three.js')
 // 成本极低（64×32 贴图 + PMREM 一次），但能显著提升器物质感。
 function buildEnvironment(renderer) {
   if (!THREE.PMREMGenerator || !renderer) return null
-  const w = 64, h = 32
+  const w = 256, h = 128
   const px = new Uint8Array(w * h * 4)
   for (let j = 0; j < h; j++) {
     const v = j / (h - 1)
     for (let i = 0; i < w; i++) {
       const u = i / (w - 1)
-      const side = Math.max(0, 1 - Math.abs(u - 0.25) / 0.35) * 0.35
+      // 左侧开一扇亮窗，其余为暖墙与深色地面，反射才有方向感
+      const win = Math.max(0, 1 - Math.hypot((u - 0.18) * 1.6, (v - 0.34) * 2.2))
       let r, g, b
-      if (v < 0.45) { r = 255; g = 236; b = 205 }
-      else if (v < 0.62) { r = 168; g = 118; b = 80 }
-      else { r = 62; g = 40; b = 28 }
+      if (v < 0.42) { r = 255; g = 238; b = 210 }
+      else if (v < 0.58) { r = 196; g = 140; b = 96 }
+      else { r = 74; g = 48; b = 32 }
+      const glow = win * win * 60
       const k = (j * w + i) * 4
-      px[k] = Math.min(255, r + side * 40)
-      px[k + 1] = Math.min(255, g + side * 34)
-      px[k + 2] = Math.min(255, b + side * 26)
+      px[k] = Math.min(255, r + glow)
+      px[k + 1] = Math.min(255, g + glow * 0.92)
+      px[k + 2] = Math.min(255, b + glow * 0.78)
       px[k + 3] = 255
     }
   }

@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>N2 可可饼干碎 · 验收报告</title>
+<style>body{font:16px/1.7 "Microsoft YaHei",sans-serif;max-width:1100px;margin:32px auto;padding:0 20px;background:#fffaf2;color:#34251d}h1,h2{color:#5e341f}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #c9b8a8;padding:8px;text-align:left}code,pre{background:#f1e4ce}code{padding:2px 5px}pre{padding:14px;white-space:pre-wrap}img{max-width:100%;height:auto}a{color:#78421e}.notice{padding:14px;border-left:5px solid #bb8b3e;background:#f7eedc}</style></head><body>
+<h1>【N2 完成，待审核】可可饼干碎生图、建模与接入</h1>
+<p>日期：2026-12-06。本轮仅 N2，不进入 N3；未 commit、push、上传或发布。旧的大圆饼改为每次撒放 10 个可可/奶白夹心小碎块；厨房和试摆共用同一个工厂接口。试摆顶视图的既有 N8 遮挡未修，详见限制。</p>
+
+<h2>改动文件与关键行号</h2>
+<table><tr><th>业务文件</th><th>本轮改动</th></tr>
+<tr><td><code>miniprogram/pages/kitchen/core/fruit-models.js</code></td><td>3：引入新碎块；28–48：在原水果图集的未用右下区域合成新贴图；328–329：接入模型与10块元数据；350：仅cookie使用固定整体朝向。删除原大圆片构造，工厂接口不变。</td></tr>
+<tr><td><code>miniprogram/pages/kitchen/core/cookie-crumbs.js</code>（新增）</td><td>9：贴图合成；24：4种纹理区域；31：按 Blender 参数合批为一个网格、一个受光材质。</td></tr>
+<tr><td><code>miniprogram/pages/kitchen/core/cookie-crumbs-data.js</code>（新增）</td><td>Blender 自动导出的4种原型、三角面、颜色、粗糙度、固定种子7和10块摆放变换；与参考JSON相同。</td></tr>
+<tr><td><code>miniprogram/pages/kitchen/images/cookie-crumbs.webp</code>（新增）</td><td>256×256，24,756 B；压缩暂存稿已先向用户报出体积，再复制进小程序。</td></tr>
+<tr><td><code>miniprogram/pages/kitchen/assembly.js</code></td><td>535–538：仅cookie命中隐藏ridge、且smooth可见时，按两面的局部高度差补正落点。保留通用1.2mm嵌入、数量、防重叠和其他材料路径。N1切片代码块未动。</td></tr></table>
+<p>辅助文件：<code>build/n2-build-crumbs.py</code>、<code>build/n2-prepare-texture.py</code>、<code>build/verify-n2-cookie-crumbs.cjs</code>、<code>build/n2-live.cjs</code>、<code>build/n2-checks.cjs</code>；参考素材和模型在 <code>docs/ref/cookie-*</code>，计划在 <code>docs/superpowers/plans/2026-12-06-n2-cookie-crumbs.md</code>，证据在 <code>build/n2-20261206/</code>。这些辅助资料不进小程序包。</p>
+
+<h2>仅本轮改动的 diff</h2>
+<p>基线在开始N2时从当前工作区复制，已包含用户验收通过的N1与更早未提交成果。以下不是从Git提交点算起的全量差异。</p>
+<ul><li><a href="../build/n2-20261206/n2-only-fruit-models.diff">n2-only-fruit-models.diff</a></li>
+<li><a href="../build/n2-20261206/n2-only-assembly.diff">n2-only-assembly.diff</a>：只含cookie落点补偿，不含更早的裱花袋停放改动。</li>
+<li><a href="../build/n2-20261206/n2-only-review.txt">n2-only-review.txt</a>：两份差异及新增业务模块全文；二进制贴图由字节数和SHA-256另验。</li>
+<li><a href="../build/n2-20261206/baseline-hashes.json">开始本轮时的哈希清单</a>；基线源码在 <code>build/n2-20261206/baseline/</code>。</li></ul>
+
+<h2>截图</h2>
+<img src="../build/n2-20261206/n2-before-after.png" alt="N2修改前后：近景和顶视图">
+<p>下面为同一原始画布的中心区域裁切后按像素放大，便于辨认断面；没有生成额外细节，完整原图在下表。</p>
+<img src="../build/n2-20261206/n2-cookie-detail.png" alt="N2原始画布裁切放大：大圆饼改为10块小碎屑">
+<table><tr><th>用途</th><th>原始文件</th></tr>
+<tr><td>厨房实际默认视角，单次撒放</td><td><a href="../build/n2-20261206/after-kitchen-normal.png">after-kitchen-normal.png</a></td></tr>
+<tr><td>厨房近景，检查深可可色与奶白断面</td><td><a href="../build/n2-20261206/after-kitchen-close.png">after-kitchen-close.png</a></td></tr>
+<tr><td>厨房顶面，检查10块分开铺散</td><td><a href="../build/n2-20261206/after-kitchen-top.png">after-kitchen-top.png</a></td></tr>
+<tr><td>厨房连续点放3次，仍计3份</td><td><a href="../build/n2-20261206/after-kitchen-three-batches.png">after-kitchen-three-batches.png</a></td></tr>
+<tr><td>试摆近景，共用同一模型和纹理</td><td><a href="../build/n2-20261206/after-preview-close.png">after-preview-close.png</a></td></tr>
+<tr><td>试摆顶面既有N8遮挡，未通过</td><td><a href="../build/n2-20261206/before-preview-top.png">before-preview-top.png</a> / <a href="../build/n2-20261206/after-preview-top.png">after-preview-top.png</a></td></tr></table>
+<p>近景和顶面采用临时取证机位，以便放大查看物件；未修改相机配置或限位。原图直接从真实 WebGL（硬件加速绘图）画布导出，没有补画碎块。每幅近景/顶面另有同名 <code>-no-cookie.png</code> 同帧隐藏对照。</p>
+
+<h2>数值证据</h2>
+<table><tr><th>指标</th><th>实际结果</th><th>要求</th></tr>
+<tr><td>一次撒放</td><td>10块、4种不规则原型</td><td>8–12块</td></tr>
+<tr><td>最大单块，非夹心工厂模式</td><td>7.138874 mm（约0.714cm）</td><td>≤8mm</td></tr>
+<tr><td>最大单块，实际夹心模式</td><td>5.211378 mm（约0.521cm）</td><td>≤8mm</td></tr>
+<tr><td>单块三角面</td><td>28或36</td><td>≤60</td></tr>
+<tr><td>每批三角面，含原20面接触阴影</td><td>340，原模型404</td><td>≤400</td></tr>
+<tr><td>夹心整批宽×高×深</td><td>19.012456 × 3.298807 × 18.750939 mm</td><td>碎块分开、有尺寸差异</td></tr>
+<tr><td>贴图压缩体积</td><td>24,756 B；暂存稿与接入文件哈希一致</td><td>≤30KB</td></tr>
+<tr><td>绘制调用</td><td>每批2次（碎块1+接触阴影1）；实际默认厨房49、试摆57</td><td>默认≤100；单件≤4</td></tr>
+<tr><td>本地厨房分包目录</td><td>1,926,690 B（1881.533203125 KiB）；余170,462 B；本轮净增34,405 B</td><td>&lt;2,097,152 B</td></tr>
+<tr><td>本地主包目录</td><td>1,828,660 B（1785.80078125 KiB），未增加</td><td>&lt;2,097,152 B</td></tr></table>
+<p>尺寸从游戏实际构建网格按相连三角面识别10块后，逐块计算已应用缩放旋转的任意顶点间最大距离；Blender与运行时测量相差小于0.000002mm。包大小为本地未压缩文件合计，未重新预览打包或上传。</p>
+<p>实际像素可见性：同一场景开关该批模型，逐像素RGB任一通道差大于16计为清晰变化。最终厨房近景 <strong>1401</strong>、厨房顶面 <strong>1383</strong>、试摆近景 <strong>1085</strong> 个清晰变化像素；试摆顶面 <strong>0</strong>，明确记录未通过。</p>
+
+<h2>实际执行的验证</h2>
+<p>从项目根目录 <code>D:\软件\workb缓存\微信小程序</code> 运行：</p>
+<table><tr><th>命令</th><th>结果</th><th>原始输出</th></tr>
+<tr><td><code>node --test --test-reporter=tap build/verify-n2-cookie-crumbs.cjs</code></td><td>7项通过、0失败，退出码0</td><td><a href="../build/n2-20261206/unit-final.tap">unit-final.tap</a></td></tr>
+<tr><td><code>node --test --test-reporter=tap build/verify-n1-cut-trace.cjs</code></td><td>7项通过、0失败，退出码0</td><td><a href="../build/n2-20261206/n1-protection.tap">n1-protection.tap</a></td></tr>
+<tr><td><code>node build/audit-final-look.cjs</code></td><td>13/13，退出码0</td><td><a href="../build/n2-20261206/audit-final-look.txt">audit-final-look.txt</a></td></tr>
+<tr><td><code>node build/verify-kitchen-regressions.cjs</code></td><td>通过40项，失败0项，退出码0</td><td><a href="../build/n2-20261206/verify-kitchen-regressions.txt">verify-kitchen-regressions.txt</a></td></tr>
+<tr><td><code>node build/n2-live.cjs</code></td><td>N2范围内10/10、8张取样图、运行异常0、存档恢复一致、退出码0；另列N8既有未通过限制</td><td><a href="../build/n2-20261206/after-live.json">after-live.json</a></td></tr>
+<tr><td><code>node build/n2-checks.cjs</code></td><td>依次实跑上述本地测试并汇总，退出码0</td><td><a href="../build/n2-20261206/checks-summary.json">checks-summary.json</a></td></tr></table>
+<p>模型生成命令已由 Blender 4.5.9 LTS 实际执行：<code>&amp; 'C:/Users/ZMH/Documents/ChatGPT/优化蛋糕项目/tools/blender-runtime/blender-4.5.9-windows-x64/blender.exe' -b --python-exit-code 1 --python build/n2-build-crumbs.py</code>。见 <a href="../build/n2-20261206/blender-run.txt">blender-run.txt</a> 与 <a href="../build/n2-20261206/blender-metrics.json">blender-metrics.json</a>。</p>
+<p>模拟器脚本需要开发者工具自动化端口 <code>ws://127.0.0.1:9420</code>。脚本备份当次真实存档，使用内存里的材料选项作测试而不购买，按生产触摸和射线放置；结束恢复全部原存储与 globalSave 并逐项核对。每次点放一批仍只计一份，连续3次记3份；试摆放置不写存档。</p>
+
+<h2>取证过程、范围与偏差</h2>
+<ul><li>旧模型专项先红：0/6通过。首次模型接入后，实图揭示隐藏ridge命中会使小碎块埋入奶油；补充生产落点测试先红（隐藏命中0/10可见），再做cookie专用高度补偿。最终覆盖两层、正常高度及0.76高度、两种命中均10/10；其他水果落点和计数保持原样。</li>
+<li>原图按附录A1通过内置 image_gen 生成，工具实际返回1254×1254且部分碎块占比偏大；保留PNG原图，裁取4种断面后压到256²。物理尺寸由Blender与运行时双重限制，未将大原图打包。提示词见 <a href="ref/cookie-raw.prompt.txt">cookie-raw.prompt.txt</a>。</li>
+<li>按附录B2实际建模并导出参数，<a href="ref/cookie-crumb-params.json">cookie-crumb-params.json</a> 与 <a href="ref/cookie-crumbs.blend">cookie-crumbs.blend</a> 在包外，运行时消费同一数值参数。为沿用小程序已有加载方式，用普通JS模块包装参数，不新增GLB加载链。</li>
+<li>N1切片代码块及cut-trace.js不变；R成果、商品键/价格、库存/评分/存档、相机限位、灯光数量、AppID、压缩模型与纳包配置均未修改。范围校验见 checks-summary.json。</li></ul>
+<p>失败与历史证据保留：<a href="../build/n2-20261206/unit-red.txt">unit-red.txt</a>、<a href="../build/n2-20261206/unit-visibility-red.txt">unit-visibility-red.txt</a>、<a href="../build/n2-20261206/after-live-initial.json">最初逻辑通过但厨房不可见的记录</a>、<a href="../build/n2-20261206/after-live-preview-top-obstruction.json">试摆顶面可见性失败记录</a>。后一次模拟器脚本将N2可见验收明确为厨房近景/顶面和试摆近景，试摆顶面继续保留未通过，不修改或隐藏原整胚以凑通过。</p>
+<p>独立审查规格和实现质量均通过，未发现新增严重或重要回归。保留一条轻微美术反馈：中心一块、外围九块的分布仍略有环形规整感，未当作已经解决的自然撒落效果。见 <a href="../build/n2-20261206/review.md">review.md</a>。实现及加载/释放说明：<a href="../build/n2-20261206/implementation-report.md">implementation-report.md</a>。</p>
+
+<h2>未验证与下一步</h2>
+<div class="notice">试摆顶面仍被现有整块胚遮挡：修改前后780×780图像逐通道差为0。此项属于用户已列出的N8一致性问题，本轮未修，不能称该视图通过。</div>
+<ul><li>实体 iOS/Android、320×568短屏、整张订单从称料到结算未测。本次为iPhone 12/13 (Pro)模拟器，390×844屏幕，基础库3.18.0。</li><li>未重新预览打包、上传、发布；未替换商城列表静态缩略图。新模型与贴图已在厨房和试摆工厂接入。</li><li>碎屑铺散的自然程度、奶白断面的辨识度仍待用户看原图审核。</li></ul>
+<p><strong>N2交付后停下等审核，不自动进入N3。</strong></p></body></html>

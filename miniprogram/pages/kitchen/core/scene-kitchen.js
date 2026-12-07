@@ -4,18 +4,86 @@
 const { buildRoom } = require('./bakery-room.js')
 const { buildIngredients } = require('./ingredient-models.js')
 const { createBowlFill } = require('./bowl-fill.js')
+const { mergeGeometries } = require('../libs/gltf-geometry-utils.js')
 const COUNTER_TOP = 0.9
+// 台面整体深度偏移：正值前移、负值后移。所有台面物件统一加这个偏移。
+const COUNTER_Z = -0.08
+
+// 只叠加台面前缘收口；原桌板、抽屉、拉手及其材质不变。
+function addCounterFrontRoundover(THREE, scene) {
+  const existing = scene.getObjectByName('counter-front-roundover')
+  if (existing) return existing
+  const table = scene.getObjectByName('table')
+  if (!table) return null
+  let worktop = null
+  table.traverse((mesh) => {
+    if (mesh.isMesh && (mesh.name === 'oak_worktop' ||
+      (mesh.userData.partNames || []).includes('oak_worktop'))) worktop = mesh
+  })
+  if (!worktop) return null
+  table.updateMatrixWorld(true)
+  const bounds = new THREE.Box3().setFromObject(worktop)
+  const radius = 0.010
+  const geometry = new THREE.CylinderGeometry(
+    radius, radius, bounds.max.x - bounds.min.x, 24, 1, false, -Math.PI / 2, Math.PI
+  )
+  geometry.rotateZ(Math.PI / 2)
+  geometry.translate((bounds.min.x + bounds.max.x) / 2, bounds.max.y - radius, bounds.max.z - radius)
+  // 沿用原桌面局部坐标的木纹映射，让新增收口接续原纹理。
+  const position = geometry.attributes.position
+  const uv = geometry.attributes.uv
+  const local = new THREE.Vector3()
+  for (let i = 0; i < position.count; i++) {
+    worktop.worldToLocal(local.fromBufferAttribute(position, i))
+    uv.setXY(i, local.x * 6, local.z * 6 + local.y * 5)
+  }
+  const roundover = new THREE.Mesh(geometry, worktop.material)
+  roundover.name = 'counter-front-roundover'
+  roundover.userData.radius = radius
+  roundover.userData.sourceBounds = { min: bounds.min.toArray(), max: bounds.max.toArray() }
+  scene.add(roundover)
+  return roundover
+}
+
+// P1-2：架上货品原来比参考图小一圈，整体放大约 14%（架板到架顶仍有富余）
+const SHELF_ITEM_LAYOUT = {
+  flour: { x: -1.20, size: [0.285, 0.390, 0.178] },
+  sugar: { x: -0.75, size: [0.165, 0.300, 0.165] },
+  milk: { x: -0.30, size: [0.160, 0.355, 0.160] },
+  oil: { x: 0.12, size: [0.125, 0.428, 0.125] },
+  eggs: { x: 0.58, size: [0.420, 0.090, 0.280] }
+}
+
+function fitShelfItems(THREE, ingredients) {
+  for (const [name, layout] of Object.entries(SHELF_ITEM_LAYOUT)) {
+    const item = ingredients.items[name]
+    item.updateMatrixWorld(true)
+    const bounds = new THREE.Box3().setFromObject(item)
+    const size = bounds.getSize(new THREE.Vector3())
+    item.scale.set(
+      item.scale.x * layout.size[0] / size.x,
+      item.scale.y * layout.size[1] / size.y,
+      item.scale.z * layout.size[2] / size.z
+    )
+    item.updateMatrixWorld(true)
+    const fitted = new THREE.Box3().setFromObject(item)
+    const center = fitted.getCenter(new THREE.Vector3())
+    item.position.x += layout.x - center.x
+    item.position.y += 1.928 - fitted.min.y
+    item.position.z += -1.36 - center.z
+  }
+}
 
 function makeMaterials(THREE) {
   return {
-    wood: new THREE.MeshStandardMaterial({ color: 0x8a5634, roughness: 0.78, metalness: 0 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x8f5c38, roughness: 0.62, metalness: 0.02 }),
     woodDark: new THREE.MeshStandardMaterial({ color: 0x4b2d1e, roughness: 0.86, metalness: 0 }),
     wall: new THREE.MeshStandardMaterial({ color: 0x39251b, roughness: 0.95 }),
     floor: new THREE.MeshStandardMaterial({ color: 0x2c1e16, roughness: 0.92 }),
     metal: new THREE.MeshStandardMaterial({ color: 0xcfc4b4, roughness: 0.40, metalness: 0.55 }),
     sponge: new THREE.MeshStandardMaterial({ color: 0xe8c07a, roughness: 0.92 }),
     cream: new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: 0.58 }),
-    ceramic: new THREE.MeshStandardMaterial({ color: 0xfff0d8, roughness: 0.42 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: 0xfff3e2, roughness: 0.30, metalness: 0, envMapIntensity: 0.9 }),
     glass: new THREE.MeshStandardMaterial({ color: 0xd8e6dd, roughness: 0.22, metalness: 0.05 }),
     shadow: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false })
   }
@@ -278,6 +346,15 @@ function buildYolkBowl(THREE, mats) {
   addContent('milk', createBowlFill(THREE, profile, .028, 0xfdf8ee, .25))
   addContent('oil', createBowlFill(THREE, profile, .036, 0xe8b73c, .23))
 
+  // N7 细砂糖：称料时先落在蛋黄碗，分蛋后按工艺分一部分到蛋白碗
+  const sugar = new THREE.Mesh(
+    new THREE.SphereGeometry(0.032, 18, 12),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 })
+  )
+  sugar.scale.set(1, 0.5, 1)
+  sugar.position.set(0.014, 0.03, 0.012)
+  addContent('sugar', sugar)
+
   const yolks = new THREE.Group()
   ;[[-0.035, 0.02], [0.03, 0.03], [-0.005, -0.03], [0.04, -0.025]].forEach(([x, z]) => {
     const yolk = new THREE.Mesh(
@@ -320,6 +397,15 @@ function buildWhiteBowl(THREE, mats) {
 
   const whites = createBowlFill(THREE, profile, .027, 0xeee6cd, .24)
   addContent('whites', whites)
+  // N7 蛋白用糖：分蛋后从蛋黄碗分过来，whip 阶段分三次撒完
+  const sugar = new THREE.Mesh(
+    new THREE.SphereGeometry(0.03, 18, 12),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .95 })
+  )
+  sugar.scale.set(1, 0.5, 1)
+  sugar.position.set(0.02, 0.03, -0.012)
+  sugar.userData.fullScale = 0.5
+  addContent('sugar', sugar)
   const foam = createBowlFill(THREE, profile, .029, 0xfffaf0, .38, true)
   addContent('foam', foam)
   // Each pull starts in a broad fold, tapers off-centre and leaves a fine hooked tip.
@@ -376,7 +462,7 @@ function buildWhisk(THREE, mats) {
 function buildKitchen(THREE) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x2b1d16)
-  scene.fog = new THREE.Fog(0x2b1d16, 4, 11)
+  scene.fog = new THREE.Fog(0x2b1d16, 5, 13)
 
   const mats = makeMaterials(THREE)
   const M = (geo, mat, x, y, z) => {
@@ -395,19 +481,73 @@ function buildKitchen(THREE) {
   M(new THREE.BoxGeometry(2.4, 0.08, 1.2), mats.wood, 0, COUNTER_TOP - 0.04, 0).name = 'legacy-worktop'
   M(new THREE.BoxGeometry(2.4, 0.5, 1.16), mats.woodDark, 0, COUNTER_TOP - 0.36, 0).name = 'legacy-table-body'
 
-  // 原料低置物架保留（承载四种原料）；原上层木架与三个瓷罐移除，
-  // 避免与后墙贴图里的两侧短架、瓷罐重复。
-  M(new THREE.BoxGeometry(1.3, 0.04, 0.3), mats.woodDark, 0, 1.35, -1.3).name = 'legacy-ingredient-shelf'
+  const shelfWood = mats.wood.clone()
+  shelfWood.name = 'warm_oak'
+  // 两层共用现有木纹；下层顶面高度不变，四件原料不移动。
+  const shelfThickness = 0.05, shelfRadius = 0.006
+  const shelfLevels = [
+    { name: 'back-wall-shelf', width: 2.6, depth: 0.30, y: 1.9025, supports: [-1.10, -.37, .37, 1.10] },
+    { name: 'back-wall-shelf-upper', width: 2.5, depth: 0.26, y: 2.50, supports: [-1.225, 1.225] }
+  ]
+  for (const level of shelfLevels) {
+    const halfDepth = level.depth / 2, halfHeight = shelfThickness / 2, r = shelfRadius
+    const profile = new THREE.Shape()
+    profile.moveTo(-halfDepth, -halfHeight)
+    profile.lineTo(halfDepth-r, -halfHeight)
+    profile.quadraticCurveTo(halfDepth, -halfHeight, halfDepth, -halfHeight+r)
+    profile.lineTo(halfDepth, halfHeight-r)
+    profile.quadraticCurveTo(halfDepth, halfHeight, halfDepth-r, halfHeight)
+    profile.lineTo(-halfDepth, halfHeight)
+    profile.closePath()
+    const geometry = new THREE.ExtrudeGeometry(profile, {
+      depth: level.width, steps: 1, bevelEnabled: false, curveSegments: 4
+    })
+    geometry.rotateY(-Math.PI / 2)
+    geometry.translate(level.width / 2, 0, 0)
+    const pos = geometry.attributes.position, normal = geometry.attributes.normal, uv = geometry.attributes.uv
+    for (let i = 0; i < pos.count; i++) {
+      const nx = Math.abs(normal.getX(i)), ny = Math.abs(normal.getY(i)), nz = Math.abs(normal.getZ(i))
+      // 现有 512px 木纹每米重复一次，顶面木纹沿架板长边。
+      uv.setXY(i, nx >= ny && nx >= nz ? pos.getZ(i) : pos.getX(i),
+        ny >= nx && ny >= nz ? pos.getZ(i) : pos.getY(i))
+    }
+    const board = M(geometry, shelfWood, 0, level.y, -1.5 + level.depth / 2)
+    board.name = level.name
+    board.userData = { width: level.width, depth: level.depth, thickness: shelfThickness, frontRadius: shelfRadius }
+  }
+  const iron = new THREE.MeshStandardMaterial({ color: 0x3a2a1e, metalness: .35, roughness: .75 })
+  const bracketShape = new THREE.Shape()
+  bracketShape.moveTo(-.13, 0)
+  bracketShape.lineTo(.13, 0)
+  bracketShape.lineTo(-.13, -.22)
+  bracketShape.closePath()
+  const bracketGeo = new THREE.ExtrudeGeometry(bracketShape, { depth: .03, bevelEnabled: false })
+  const bracketParts = []
+  for (const level of shelfLevels) {
+    for (const x of level.supports) {
+      const geometry = bracketGeo.clone()
+      geometry.scale((level.depth / 2 - .02) / .13, 1, 1)
+      geometry.rotateY(Math.PI / 2)
+      geometry.translate(x - .015, level.y - shelfThickness / 2, -1.5 + level.depth / 2)
+      bracketParts.push(geometry)
+    }
+  }
+  const brackets = new THREE.Mesh(mergeGeometries(bracketParts), iron)
+  brackets.name = 'back-wall-shelf-brackets'
+  brackets.userData.supportCount = bracketParts.length
+  scene.add(brackets)
+  bracketGeo.dispose()
+  bracketParts.forEach(geometry => geometry.dispose())
 
   // 工具平放在案板上，整体抬高到案板面之上，避免半截插进木头里
   const bag = buildPipingBag(THREE, mats)
-  bag.group.position.set(0.52, COUNTER_TOP + 0.037, 0.16)
+  bag.group.position.set(0.52, COUNTER_TOP + 0.037, COUNTER_Z + 0.16)
   bag.group.rotation.y = -0.5
   scene.add(bag.group)
 
   // 星形花嘴放在案板右前方，等待安装
   const nozzle = bag.nozzle
-  nozzle.position.set(0.8, COUNTER_TOP + 0.01, 0.32)
+  nozzle.position.set(0.8, COUNTER_TOP + 0.01, COUNTER_Z + 0.32)
   scene.add(nozzle)
 
   const spatula = buildSpatula(THREE, mats)
@@ -417,7 +557,7 @@ function buildKitchen(THREE) {
 
   // 锯齿刀与抹刀并排，间距 0.22m，角度一致，保证两把刀都完整可见
   const serrated = buildSerratedKnife(THREE, mats)
-  serrated.position.set(-0.36, COUNTER_TOP + 0.004, 0.16)
+  serrated.position.set(-0.36, COUNTER_TOP + 0.004, COUNTER_Z + 0.16)
   serrated.rotation.y = 0.45
   scene.add(serrated)
 
@@ -441,18 +581,17 @@ function buildKitchen(THREE) {
   bowlB.group.position.set(-0.3, COUNTER_TOP, -0.26)
   scene.add(bowlB.group)
 
-  // 原料摆在低置物架上：面粉 / 牛奶 / 玉米油 / 鸡蛋，底部贴架板
+  // 四种原料的底部贴住后墙长架。
   const ingredients = buildIngredients(THREE, mats)
   ingredients.group.position.set(0, 0, 0)
   scene.add(ingredients.group)
-  const SHELF_TOP = 1.37
-  const SHELF_Z = -1.3
-  ingredients.items.flour.position.set(-0.42, SHELF_TOP, SHELF_Z)
-  ingredients.items.milk.position.set(-0.24, SHELF_TOP, SHELF_Z)
-  ingredients.items.oil.position.set(-0.07, SHELF_TOP, SHELF_Z)
-  ingredients.items.eggs.position.set(0.17, SHELF_TOP, SHELF_Z)
-  // 架子上距离较远，适当放大提高可读性（参考图为紧凑一排）
-  Object.keys(ingredients.items).forEach((k) => ingredients.items[k].scale.setScalar(2.0))
+  // 五种原料的底部贴住后墙长架（N7 新增细砂糖，排在面粉与牛奶之间）。
+  ingredients.items.flour.position.set(-1.20, 1.928, -1.36)
+  ingredients.items.sugar.position.set(-0.75, 1.928, -1.36)
+  ingredients.items.milk.position.set(-0.30, 1.928, -1.36)
+  ingredients.items.oil.position.set(0.12, 1.928, -1.36)
+  ingredients.items.eggs.position.set(0.58, 1.928, -1.36)
+  fitShelfItems(THREE, ingredients)
 
   const whisk = buildWhisk(THREE, mats)
   whisk.position.set(-0.92, COUNTER_TOP + .023, 0.02)
@@ -608,6 +747,18 @@ function buildKitchen(THREE) {
   )
   pan.position.y = 0.0725
   cake.add(pan)
+  // 模具底：默认隐藏，只在倒扣时显示。模具本身是无底圆筒，
+  // 不加底的话翻面后和正放看不出区别（蛋糕是上下对称圆柱）。
+  const panBottom = new THREE.Mesh(
+    new THREE.CircleGeometry(0.156, 48),
+    new THREE.MeshStandardMaterial({
+      color: 0xb9b2a6, roughness: 0.35, metalness: 0.8, side: THREE.DoubleSide
+    })
+  )
+  panBottom.rotation.x = Math.PI / 2
+  panBottom.position.y = -0.0725 - 0.002
+  panBottom.visible = false
+  pan.add(panBottom)
 
   // 流程起点是称料，不是现成的胚：混合完成前转盘上不放蛋糕
   cake.visible = false
@@ -618,17 +769,17 @@ function buildKitchen(THREE) {
   shadow.rotation.x = -Math.PI / 2
   shadow.position.y += .002
 
-  // 相机：第一人称，站在案板前，初始视线落在蛋糕中心
-  const camera = new THREE.PerspectiveCamera(64, 1, 0.05, 30)
-  camera.position.set(.05, 1.34, 1.24)
-  const target = new THREE.Vector3(-.06, 1.12, -.42)
+  // 相机：第一人称，站在案板前，初始视线略俯落在蛋糕中心
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 30)
+  camera.position.set(.05, 1.50, 1.26)
+  const target = new THREE.Vector3(-.06, 1.30, -.42)
 
   return {
     scene, camera, target, cake, turntable, mats, COUNTER_TOP,
-    oven, spongeMat, pan, scale, bowlA, bowlB, ingredients, whisk,
+    oven, spongeMat, pan, panBottom, scale, bowlA, bowlB, ingredients, whisk,
     bag: bag.group, nozzle, spatula, serrated, sponge, slices, remainder, fillings, outer, SLICE_H,
     walls
   }
 }
 
-module.exports = { buildKitchen, COUNTER_TOP }
+module.exports = { buildKitchen, COUNTER_TOP, COUNTER_Z, fitShelfItems, addCounterFrontRoundover }

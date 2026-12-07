@@ -31,8 +31,7 @@ function buildIngredients(THREE, mats) {
 
   const milk = new THREE.Group()
   milk.add(lathe([[0,0],[.022,.002],[.025,.008],[.025,.088],[.021,.101],[.011,.111],[.011,.126]], material(0xf7f5e9, .32)))
-  const milkBand = add(milk, new THREE.CylinderGeometry(.0253, .0253, .044, 24, 1, true), blue, 0, .052, 0)
-  milkBand.name = 'label-band'
+  // 蓝色腰带已移除：新奶盒由贴图+标签牌表现，旧腰带会在盒身外露出波纹边
   const milkCap = add(milk, new THREE.CylinderGeometry(.013, .013, .008, 16), blue, 0, .128, 0)
   milk.userData.cap = milkCap
   const milkInner = add(milk, new THREE.CylinderGeometry(.02, .02, .08, 20), cream, 0, .045, 0)
@@ -50,11 +49,21 @@ function buildIngredients(THREE, mats) {
   add(oil, new THREE.TorusGeometry(.026, .0012, 4, 24), gold, 0, .017, 0).rotation.x = Math.PI / 2
   items.oil = oil
 
+  const sugar = new THREE.Group()
+  // 细砂糖：矮胖玻璃罐 + 白色糖体 + 蜂蜜金盖，与面粉纸袋、奶瓶、油瓶区分开
+  const jarGlass = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, transparent: true, opacity: .26, roughness: .2, depthWrite: false })
+  sugar.add(lathe([[0,0],[.03,.002],[.034,.01],[.034,.074],[.028,.087],[.021,.093],[.021,.103]], jarGlass))
+  const sugarInner = add(sugar, new THREE.CylinderGeometry(.03, .03, .068, 24), material(0xfdfbf6, .92), 0, .039, 0)
+  contents.sugar = { mesh: sugarInner, height: .068, bottom: .005 }
+  const sugarCap = add(sugar, new THREE.CylinderGeometry(.023, .023, .011, 20), material(0xb98a4a, .6), 0, .108, 0)
+  sugar.userData.cap = sugarCap
+  items.sugar = sugar
+
   const eggs = new THREE.Group()
   const trayMat = material(0xbca780, .98)
   add(eggs, new THREE.BoxGeometry(.172, .009, .054), trayMat, 0, .0045, 0)
   const cupGeometry = new THREE.TorusGeometry(.0185, .003, 5, 16)
-  const eggGeometry = new THREE.SphereGeometry(.019, 16, 12)
+  const eggGeometry = new THREE.SphereGeometry(.021, 24, 18)
   const vertices = eggGeometry.attributes.position
   for (let i = 0; i < vertices.count; i++) {
     const taper = 1 - Math.max(0, vertices.getY(i) / .019) * .18

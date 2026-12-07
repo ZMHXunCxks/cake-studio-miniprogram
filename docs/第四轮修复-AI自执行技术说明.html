@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>手作蛋糕坊 · 第四轮修复技术执行说明（AI 自执行版）</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 16mm 16mm; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.62; color: #2c2a26; }
+  h1 { font-size: 20pt; margin: 0 0 4mm; color: #243126; letter-spacing: .5px; }
+  h2 { font-size: 14pt; margin: 9mm 0 3mm; padding: 2mm 3mm; background: #243126; color: #fff1db; border-radius: 2mm; }
+  h3 { font-size: 11.5pt; margin: 5mm 0 2mm; color: #243126; border-left: 3mm solid #a16e51; padding-left: 2.5mm; }
+  h4 { font-size: 10.5pt; margin: 4mm 0 1.5mm; color: #5a4636; }
+  p { margin: 0 0 2.2mm; }
+  ul, ol { margin: 0 0 2.5mm; padding-left: 6mm; }
+  li { margin-bottom: 1.2mm; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 9.5pt; background: #f3efe6; padding: 0 1mm; border-radius: 1mm; }
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 9.5pt; }
+  th { background: #243126; color: #fff1db; text-align: left; padding: 1.6mm 2mm; font-weight: 600; }
+  td { border: .3mm solid #dcd5c5; padding: 1.6mm 2mm; vertical-align: top; }
+  tr:nth-child(even) td { background: #faf7f0; }
+  .meta { color: #6b6357; font-size: 9.5pt; margin-bottom: 6mm; }
+  .warn { background: #fdf3e3; border-left: 3mm solid #d08a3c; padding: 2.5mm 3mm; margin: 3mm 0; }
+  .ok { background: #eef3ea; border-left: 3mm solid #4d7a52; padding: 2.5mm 3mm; margin: 3mm 0; }
+  .stop { background: #fbeceb; border-left: 3mm solid #b2452f; padding: 2.5mm 3mm; margin: 3mm 0; }
+  .tag { display: inline-block; background: #a16e51; color: #fff; border-radius: 1mm; padding: 0 1.5mm; font-size: 9pt; }
+  .pagebreak { page-break-before: always; }
+  .small { font-size: 9pt; color: #6b6357; }
+</style>
+</head>
+<body>
+
+<h1>手作蛋糕坊 · 第四轮修复技术执行说明</h1>
+<div class="meta">
+  版本 v1.0 ｜ 2026-12-07 ｜ 执行者：AI（不交 Codex）｜ 审核人：用户<br>
+  适用项目：<code>D:\软件\workb缓存\微信小程序</code>（微信小程序，Three.js + 原生 canvas）<br>
+  文档性质：<b>执行说明书</b>。用户审核通过后，AI 只能照本文档改动；文档未列出的内容一律不动。
+</div>
+
+<div class="stop">
+  <b>执行铁律（违反即视为交付失败）</b>
+  <ol>
+    <li>只改第 5 节「白名单」里列出的文件与函数；其余代码、样式、模型、贴图、存档格式一律不动。</li>
+    <li>每项先取证（模拟器实际画面 + 数值日志），再改；改完按各项「验收标准」逐条核对。</li>
+    <li>取证必须走 <code>renderFrame()</code>，并检查 <code>lastRenderError</code> 与 <code>renderPaused</code>。上一轮就是绕过帧循环取证，漏掉了一次真实崩溃。</li>
+    <li>存档保护：验证脚本会覆盖未完成订单断点。验证前跑 <code>node build/_r3-storage-check.cjs</code>，验证后跑 <code>node build/_r3-storage-restore.cjs</code>，逐键核对一致。</li>
+    <li>不打包、不提交 Git、不上传；改完先报告改了哪些文件、路径在哪。</li>
+    <li>性能红线不变：像素比 ≤ 2、不开实时阴影、<code>setData</code> ≤ 2 次/秒、<code>onHide</code> 停帧、<code>onUnload</code> 释放 renderer。</li>
+    <li>不新增模型、不纳包（厨房分包余量紧张）。</li>
+    <li>遇到本文档未覆盖的决策，停下来问用户，不要自行改方向。</li>
+  </ol>
+</div>
+
+<h2>0. 任务总览</h2>
+<table>
+  <tr><th style="width:8%">编号</th><th style="width:30%">任务</th><th style="width:32%">核心改动</th><th>状态</th></tr>
+  <tr><td>任务一</td><td>去掉绿色过渡页，改为镜头移动过渡</td><td>删除全屏卡片与冻结帧，阶段立即切换 + 镜头 1.2s 平滑移动</td><td>方案已定，可直接执行</td></tr>
+  <tr><td>任务二</td><td>面糊入模要有倒入动作</td><td>碗自己端到模具上方倾斜倒，碗内液面下降 + 模具内液面上涨 + 液柱</td><td>方案已定（用户已确认 6 项决策），可直接执行</td></tr>
+  <tr><td>任务三</td><td>蛋糕进烤箱要有开门—放入—关门动作</td><td>烤箱门绕底铰链打开，模具飞入，关门；出炉反向</td><td><b>有 1 个决策点待用户确认</b>（见 3.1）</td></tr>
+  <tr><td>任务四</td><td>第二层夹心不能挤奶油</td><td>先加临时诊断条取证，拿到证据后再修</td><td><b>未复现，禁止盲改</b>（见第 4 节）</td></tr>
+</table>
+
+<h2>1. 任务一：去掉绿色过渡页，改为镜头移动过渡</h2>
+
+<h3>1.1 现状（已核实）</h3>
+<ul>
+  <li><code>kitchen.js</code> 的 <code>advancePhase()</code>：阶段变化时先弹全屏卡片 <code>.phase-bridge</code>（深绿主题色），同时把 WebGL 画布隐藏、换成 <code>canvas.toDataURL()</code> 冻结帧。时序为：卡片淡入 300ms → 提交阶段补丁 + <code>resizeCanvas(true)</code> + <code>frameWork(true, 1200)</code> → 卡片淡出 300ms。</li>
+  <li><code>kitchen.wxml</code> 第 1–19 行：stage 上的 <code>changing-phase</code> / <code>transition-{{transitionStage}}</code> 类名、冻结帧 <code>&lt;image class="scene-still"&gt;</code>、卡片节点。</li>
+  <li><code>kitchen.wxss</code> 第 171–187 行：<code>.phase-bridge</code> / <code>.bridge-*</code> / <code>.transition-*</code> 规则。</li>
+  <li><code>styles/bakery-theme.wxss</code> 第 60–62、71–72 行：卡片深绿主题色。</li>
+  <li>常量 <code>STEP_CUES</code>（7 条子步骤文案）、<code>PHASE_FADE_MS = 300</code>；data 字段 <code>transitionTitle / transitionFrom / transitionStage / transitionCover / transitionStill</code>。</li>
+  <li>各处 <code>this.data.transitionTitle</code> 守卫：<code>kitchen.js</code> 8 处、<code>assembly.js</code> 1 处。</li>
+</ul>
+
+<h3>1.2 目标</h3>
+<p>去掉全屏过渡卡片与冻结帧。阶段切换只保留「镜头平滑移动」这一段动作，3D 画面全程可见。</p>
+
+<h3>1.3 改法</h3>
+<ol>
+  <li><b><code>advancePhase()</code></b>：删除卡片与冻结帧逻辑。阶段补丁<b>立即</b> <code>setData</code>；在回调里 <code>resizeCanvas(true)</code> → <code>frameWork(true, PHASE_CAMERA_MS)</code>；<code>PHASE_CAMERA_MS</code>（1200ms）后调用 <code>finishPhaseTransition()</code>。保留 <code>this.phaseTransition</code> 守卫与 <code>afterTransition(fn)</code> 机制。</li>
+  <li>删除常量 <code>STEP_CUES</code>、<code>PHASE_FADE_MS</code>；删除 data 中 5 个 transition 字段；删除所有 <code>this.data.transitionTitle</code> 守卫（阶段已即时生效，改由 <code>this.data.phase</code> 判断）。</li>
+  <li><b><code>kitchen.wxml</code></b>：删除卡片节点、冻结帧显示条件、stage 上的 <code>changing-phase</code> 与 <code>transition-*</code> 类名。</li>
+  <li><b><code>kitchen.wxss</code> / <code>bakery-theme.wxss</code></b>：删除 <code>.phase-bridge</code>、<code>.bridge-*</code>、<code>.transition-*</code>、<code>.changing-phase</code> 全部规则。</li>
+  <li><b>画布高度变化：本轮不动。</b>不加 CSS 过渡、不统一面板高度（用户明确要求先保持现状）。</li>
+</ol>
+
+<div class="warn">
+  <b>已知副作用（必须写进交付说明）</b>：去掉卡片后，面板高度变化会直接改变画布高度（实测各阶段画布高 361.4–519px），切换瞬间 3D 画面会跟着变高或变矮。<br>
+  备选方案已验证可行（<code>.gl</code> 加 <code>transition: width .32s ease, height .32s ease</code>，实测 280ms 内取到 10 个中间值，单次最大变化 22.6px），等用户实测觉得不行再启用，本轮<b>不得</b>擅自启用。
+</div>
+
+<h3>1.4 验收标准</h3>
+<ul>
+  <li>换阶段时不再出现任何全屏卡片；过渡期间 3D 画面持续可见（截图 1 张）。</li>
+  <li>镜头在 1.2s 内平滑到位，采样单帧位移 &lt; 0.05m。</li>
+  <li>7 个子步骤切换、跨工序切换均正常；开始烘烤（bake → baking）仍不播动作。</li>
+  <li><code>afterTransition</code> 回调仍能执行（抹平后无夹心直接盖下一层的流程不能坏）。</li>
+  <li>门禁：厨房回归 40/40、<code>verify-n7-craft-steps</code> 15/15。</li>
+</ul>
+
+<div class="pagebreak"></div>
+<h2>2. 任务二：面糊入模要有倒入动作</h2>
+
+<h3>2.1 现状（已核实）</h3>
+<p><code>kitchen.js</code> 的 <code>completeStir()</code> 在 <code>fold</code> 分支（第 1439–1455 行）用三行显隐瞬间切换：碗里 <code>finalBatter</code> 隐藏、转盘上 <code>cake</code> 与 <code>pan</code> 直接出现，然后 <code>advancePhase({ phase: 'bake' })</code>。没有任何动作。</p>
+
+<h3>2.2 已确认的方案（用户已逐项确认，不再讨论）</h3>
+<table>
+  <tr><th style="width:22%">决策项</th><th>决定</th></tr>
+  <tr><td>性质</td><td>自动播放的表现动画。不新增阶段、不改存档格式、不加按钮</td></tr>
+  <tr><td>碗怎么动</td><td>整只碗自己从秤上端到模具上方，倾斜往下倒，回正后放回秤上。不出现手或夹具</td></tr>
+  <tr><td>面糊形态</td><td>液柱（比原料流粗）+ 碗内液面下降 + 模具内液面从底涨到满，三者同步</td></tr>
+  <tr><td>镜头</td><td>默认机位、不拉近；动画期间允许拖动视角</td></tr>
+  <tr><td>顺序</td><td>翻拌到 100% → 镜头先从碗的特写转回默认机位 → 播入模动画 → 播完才进入烤胚阶段</td></tr>
+  <tr><td>时长</td><td>约 2.6 秒（端碗 0.8 / 倒面糊 1.1 / 回正放回 0.7），不可跳过</td></tr>
+  <tr><td>消泡</td><td>不影响动画表现（消泡仍只影响蛋糕高度与提示文案）</td></tr>
+  <tr><td>中断</td><td>切后台或关页面 → 直接跳到结束态（碗空 + 模具满），按「烤胚」存断点</td></tr>
+</table>
+
+<h3>2.3 实测几何数据（单位：米）</h3>
+<table>
+  <tr><th style="width:26%">对象</th><th>数据</th></tr>
+  <tr><td>碗 A 世界坐标</td><td><code>(-0.62, 0.932, -0.33)</code>；包围盒 x −0.732…−0.508、y 0.932…1.010、z −0.442…−0.218（口径约 0.224）</td></tr>
+  <tr><td>模具 / 蛋糕中心</td><td><code>(0, 0.955, 0)</code>；模具半径 0.1605，顶面 y 1.102、底面 y 0.953</td></tr>
+  <tr><td>台面高度</td><td><code>COUNTER_TOP = 0.9</code>（<code>core/scene-kitchen.js</code>）</td></tr>
+  <tr><td>碗到模具直线距离</td><td>约 0.70</td></tr>
+  <tr><td>面糊液面接口</td><td><code>updateBowlFill(mesh, level, angle, strength)</code>（<code>core/bowl-fill.js</code>）；翻拌完成时 <code>level = .063 - defoam * .00025</code></td></tr>
+  <tr><td>可复用的倒料机制</td><td><code>pourTarget</code>（容器倾斜 <code>TILT_ANGLE</code>）+ <code>pourPoints</code>（Points 粒子流，粒径 0.005–0.007）+ <code>MOUTH_LOCAL[key]</code> 瓶口偏移</td></tr>
+</table>
+
+<h3>2.4 改法</h3>
+<ol>
+  <li>新增 <code>playPourIntoPan()</code>（<code>kitchen.js</code>），由 <code>completeStir()</code> 的 <code>fold</code> 分支调用。动画期间置 <code>this._pouring = true</code>，让 <code>addStirProgress()</code> 与 <code>completeStir()</code> 早退，防止再次触发「翻拌完成」。</li>
+  <li><b>先转镜头</b>：调用 <code>frameWork(true, PHASE_CAMERA_MS)</code> 回到默认机位，等镜头到位再开始倒（总时长约 1.2s + 2.6s）。</li>
+  <li><b>端碗段（0.8s）</b>：把 <code>bowlA.group</code> 从秤位沿弧线移到模具正上方（目标点为模具中心上方约 0.12m），同时绕自身轴倾斜到约 100°，用 ease-in-out。</li>
+  <li><b>倒面糊段（1.1s）</b>，三件事同步：
+    <ul>
+      <li>碗内：<code>updateBowlFill(finalBatter, level)</code> 从当前值线性降到 0.008（留一点底）。</li>
+      <li>液柱：复用 <code>pourPoints</code>，粒径加粗到 0.012–0.016，颜色用面糊色，起点取碗口世界坐标，终点取模具内液面。</li>
+      <li>模具内：让 <code>pan.visible = true</code>、<code>cake.visible = true</code>、<code>setCakeAppearance(false)</code>（生胚色），把 <code>cake.scale.y</code> 从 0.02 线性涨到 <code>1 - loss / 100 * 0.6</code>（与消泡惩罚一致）。</li>
+    </ul>
+  </li>
+  <li><b>回正放回段（0.7s）</b>：碗回正并飞回秤位；液柱隐藏；碗内残留保持。</li>
+  <li><b>结束态固定</b>：碗空（level 0.008）+ 模具满（scale.y 目标值）+ 生胚外观；然后才 <code>advancePhase({ phase: 'bake', ... })</code>。</li>
+  <li><b>中断处理</b>：<code>onHide</code> / <code>onUnload</code> / <code>dispose</code> 中若 <code>_pouring</code> 为真，先调用 <code>finishPourIntoPan()</code> 跳到结束态，再存断点。</li>
+</ol>
+
+<h3>2.5 验收标准</h3>
+<ul>
+  <li>模拟器截图：端碗中、倒面糊中、回正后 各 1 张；倒的过程中碗内液面下降、模具内液面上升、液柱可见。</li>
+  <li>播完才进入烤胚；动画期间拖动可转视角；动画期间画圈不会重复触发翻拌完成。</li>
+  <li>切后台再回来：直接是「面糊已入模」并停在烤胚，断点为 <code>bake</code>。</li>
+  <li><code>lastRenderError</code> 为空、<code>renderPaused = false</code>；厨房回归 40/40。</li>
+</ul>
+
+<div class="pagebreak"></div>
+<h2>3. 任务三：蛋糕进烤箱要有开门—放入—关门动作</h2>
+
+<h3>3.1 关键约束（已实测，实现时必须遵守）</h3>
+<div class="warn">
+  <b>烤箱模型没有真实内腔。</b>从正面往里打射线，依次命中：门玻璃（z 0.188）→ 发光面 <code>oven_inner_glow</code>（z 0.1765 / 0.1735）→ <code>oven_cavity</code>（z 0.1735 / 0.1585）→ 壳体正面 <code>oven_shell</code>（z 0.16）→ 壳体背面（z −0.16）。壳体是封闭盒子，窗口是贴在正面的发光面。发光面与门玻璃之间只有约 5mm，<b>放不下直径 0.32m 的模具</b>。
+</div>
+<p>因此「模具飞进去」只能用表现手法实现，二选一，<b>需用户在审核本文档时确认</b>：</p>
+<table>
+  <tr><th style="width:16%">方案</th><th style="width:44%">做法</th><th>优缺点</th></tr>
+  <tr><td><b>A（推荐）</b><br>窗口吞入 + 缩小</td><td>门打开 → 模具沿弧线飞到窗口正前方 → 边飞边缩小到约 0.42 倍并贴到发光面上 → 关门 → 烘烤期间透过玻璃能看到小模具 → 出炉反向：开门 → 模具飞回转盘并恢复原尺寸 → 关门</td><td>烘烤时能看到蛋糕在炉内，配合第二轮 R6「玻璃随升温变通透」观感最好；风险是缩放可能被看成「变形」，需把缩放限制在进炉 / 出炉各约 0.6s 内完成</td></tr>
+  <tr><td>B<br>飞入后消失</td><td>门打开 → 模具飞到窗口 → 缩到 0 消失 → 关门；出炉反向</td><td>改动最小、绝无穿模；但「消失」偏假，烘烤时炉内只有暖光（与现状一致）</td></tr>
+</table>
+
+<h3>3.2 烤箱几何数据（烤箱组自身坐标系，单位：米）</h3>
+<p class="small">烤箱组世界位置 <code>(0.52, 0.9, -0.28)</code>，绕 Y 轴旋转 −0.25 弧度，缩放 1。组的正面朝 +z。</p>
+<table>
+  <tr><th style="width:34%">部件</th><th style="width:22%">x</th><th style="width:22%">y</th><th>z</th></tr>
+  <tr><td>壳体 <code>oven_shell</code></td><td>−0.21 … 0.21</td><td>0 … 0.28</td><td>−0.16 … 0.16</td></tr>
+  <tr><td>门玻璃 <code>oven_door_glass</code></td><td>−0.155 … 0.155</td><td>0.05 … 0.20</td><td>0.182 … 0.188</td></tr>
+  <tr><td>把手 <code>oven_handle</code></td><td>−0.15 … 0.15</td><td>0.215 … 0.233</td><td>0.189 … 0.211</td></tr>
+  <tr><td>把手座 ×2</td><td>±(0.132 … 0.148)</td><td>0.2165 … 0.2315</td><td>0.162 … 0.192</td></tr>
+  <tr><td>烤架 下 / 上</td><td>−0.135 … 0.135</td><td>0.076 … 0.080 / 0.119 … 0.123</td><td>0.1755 … 0.1845</td></tr>
+  <tr><td>发光面 <code>oven_inner_glow</code></td><td>−0.145 … 0.145</td><td>0.058 … 0.188</td><td>0.1735 … 0.1765</td></tr>
+</table>
+<ul>
+  <li><b>门铰链</b>：门下沿，枢轴点 <code>(0, 0.05, 0.185)</code>，绕组内 X 轴旋转；<b>正角度</b>使门顶向 +z（外侧）倒下，建议打开 95°–100°。</li>
+  <li>门的四个部件（门玻璃、把手、两个把手座）目前是 <code>oven.group</code> 下的独立 Mesh。需要新建一个枢轴 <code>Group</code>，用 <code>attach</code> 把这四个挂进去（保留世界变换）。</li>
+  <li><b>必须保持可用</b>：第二轮 R6 的 <code>applyOvenLight()</code> 通过 <code>group.getObjectByName('oven_door_glass')</code> 取玻璃材质改不透明度；重新挂载后必须仍能取到，烘烤灯光渐变不能坏。</li>
+  <li>模具 / 蛋糕：中心 <code>(0, 0.955, 0)</code>，半径 0.1605，高约 0.149。</li>
+</ul>
+
+<h3>3.3 镜头（用户已确认）</h3>
+<p><b>只转向烤箱，不拉近。</b>机位保持 <code>cameraHome</code> 不动，只把朝向转向烤箱门中心（组内 <code>(0, 0.125, 0.185)</code> 的世界坐标），播完回默认朝向。动画期间允许拖动视角。实现上在 <code>workView()</code> 新增分支，返回 <code>{ target, lookOnly: true }</code>，与称料、装花嘴同一套做法。</p>
+
+<h3>3.4 时序（建议）</h3>
+<ul>
+  <li><b>入炉</b>：现有预热提示（1.2s）结束后 → 开门 0.5s → 模具飞入 0.9s → 关门 0.5s → <b>才</b>启动 <code>BAKE_MS = 5000</code> 烘烤计时与 <code>applyOvenLight</code> 渐变。</li>
+  <li><b>出炉</b>：烘烤结束 → 开门 0.5s → 模具飞回转盘 0.9s（恢复尺寸）→ 关门 0.5s → 接现有 <code>playCoolDown()</code>（震模 / 倒扣 / 脱模）。</li>
+  <li>门没关完不开始计时；<code>clearBakeTimers()</code> 需同时清理入炉 / 出炉动画。</li>
+  <li><b>中断</b>：切后台或关页面 → 跳到结束态（模具在炉内 / 已回转盘），按当前阶段存断点。</li>
+</ul>
+
+<h3>3.5 验收标准</h3>
+<ul>
+  <li>截图：开门中、飞入中、关门后、烘烤中、出炉开门、回到转盘，各 1 张。</li>
+  <li>门打开时不与台面、模具穿模；关门后门玻璃与把手回到原位（误差 &lt; 1mm）。</li>
+  <li>烘烤期间灯光渐变与门玻璃通透度仍正常；<code>lastRenderError</code> 为空。</li>
+  <li>厨房回归 40/40；存档逐键核对一致。</li>
+</ul>
+
+<div class="pagebreak"></div>
+<h2>4. 任务四：第二层夹心不能挤奶油（先诊断，禁止盲改）</h2>
+
+<h3>4.1 现象（用户已确认）</h3>
+<p>在「第二层夹心」阶段，手指按在蛋糕上拖动，<b>完全没反应</b>：奶油不出现、进度百分比不动、也没有任何提示文字。</p>
+
+<h3>4.2 已完成的排查（模拟器，2026-12-07）</h3>
+<table>
+  <tr><th style="width:38%">测试路径</th><th>结果</th></tr>
+  <tr><td>正常流程（切两刀 → 挤 / 抹 / 铺 → 盖第二层）</td><td>射线命中 32/32；真实触摸后进度 0 → 13%，<code>appliedCream</code> 正常写入</td></tr>
+  <tr><td>真实手绘第一层奶油 + 真实摆水果</td><td>命中 24/24，可挤</td></tr>
+  <tr><td>模拟器派发的真实触摸事件（<code>element.touchstart / move / end</code>）</td><td>事件到达画布，可挤</td></tr>
+  <tr><td>从存档断点恢复</td><td>恢复后落在<b>第一层夹心</b>（不是第二层）。属另一个问题，<b>本轮不动</b></td></tr>
+</table>
+<p>已排除：面板按钮显示「转动视角」→ <code>viewMode = false</code>；无「刮净本层奶油」按钮 → <code>appliedCream</code> 为空、<code>reworking = false</code>；提示语为「蛋糕片已放稳…」→ <code>layerBusy = false</code>；无卡片 → <code>transitionTitle</code> 为空。</p>
+
+<h3>4.3 可能根因（按可能性排序，均未证实）</h3>
+<ol>
+  <li><b>触摸事件没到画布</b>：某个 DOM 层盖住了画布，或画布元素的显示尺寸（<code>canvasWidth / canvasHeight</code>）与 <code>.canvas-viewport</code> 不一致，按在蛋糕上时命中的是别的元素。</li>
+  <li><b><code>canvasRect</code> 过期</b>：<code>canvasTouch()</code> 用 <code>canvasRect</code> 换算坐标，<code>assemblyHit()</code> 用 <code>this.width / this.height</code> 算 NDC；两者不同步时射线会偏，可能完全打不到圆面。</li>
+  <li><b><code>sliceAnims</code> 残留动画条目</b>：<code>assemblyTouch()</code> 开头 <code>if (this.data.reworking || this.data.layerBusy || this.sliceAnims.length) return</code> 是<b>静默返回</b>，没有任何提示。若渲染循环在该阶段停过，条目可能没被清掉。</li>
+  <li><b>第二层面糊圆盘状态异常</b>：<code>fillings[1].ridge / smooth</code> 被隐藏、被移动或几何被改（例如 <code>fitLayer</code> 改过切片几何后未同步），射线打不到。</li>
+  <li><b>设备或窗口尺寸差异</b>：用户环境与模拟器尺寸不同，<code>resizeCanvas</code> 未及时更新。</li>
+</ol>
+
+<h3>4.4 任务 4.1（必做）：加临时屏幕诊断条</h3>
+<p>不改任何玩法逻辑，只加观测：</p>
+<ul>
+  <li>在 <code>onTouchStart</code> / <code>onTouchMove</code> / <code>onTouchEnd</code> 入口记录并显示一行诊断文字（显示在操作面板的 <code>op-note</code> 位置，新增 data 字段 <code>debugLine</code>）：<br>
+    <code>收到=是/否 | 坐标=(x,y) | canvasRect=(l,t,w,h) | 画布=(w,h) | 阶段=… | 守卫=layerBusy/reworking/viewMode/transitionTitle/sliceAnims | 命中=是/否(对象) | gesture=…</code></li>
+  <li>同时用 <code>wx.createSelectorQuery</code> 取 <code>#glcanvas</code> 的 <code>boundingClientRect</code> 与 <code>.canvas-viewport</code> 的 rect 一起显示，便于比对尺寸是否一致。</li>
+  <li>诊断条<b>只在本次排查期间启用</b>，修复后必须移除，不得留在交付版本里。</li>
+</ul>
+
+<h3>4.5 任务 4.2：按诊断结果修（未拿到证据前不得执行）</h3>
+<table>
+  <tr><th style="width:44%">诊断显示</th><th>对应修法</th></tr>
+  <tr><td>收到 = 否</td><td>找到盖住画布的层或尺寸不一致的画布元素，修正层级 / 尺寸</td></tr>
+  <tr><td>收到 = 是、命中 = 否、坐标与 canvasRect 不匹配</td><td>修 <code>resizeCanvas</code>：面板高度每次变化都刷新 <code>canvasRect</code>，并让 <code>canvasTouch</code> 与 <code>assemblyHit</code> 使用同一套尺寸</td></tr>
+  <tr><td>收到 = 是、命中 = 否、坐标正常</td><td>检查 <code>fillings[1]</code> 圆盘的位置 / 显隐 / 几何，修正后重测</td></tr>
+  <tr><td>收到 = 是、命中 = 是、但无奶油</td><td>检查 <code>assemblyTouch</code> 的三个静默守卫；把静默返回改成可见提示，并清理残留 <code>sliceAnims</code></td></tr>
+</table>
+
+<h3>4.6 验收标准</h3>
+<ul>
+  <li>诊断条文字能完整反映一次触摸的全过程（用户复现后把文字发回）。</li>
+  <li>修复后：第二层夹心可正常挤奶油，进度能涨到 80%，可进入抹平；第一层、外层、挤花阶段不受影响。</li>
+  <li>诊断条已移除；厨房回归 40/40。</li>
+</ul>
+
+<div class="pagebreak"></div>
+<h2>5. 允许改动的文件与函数（白名单）</h2>
+<table>
+  <tr><th style="width:38%">文件</th><th>允许改动的位置</th></tr>
+  <tr><td><code>miniprogram/pages/kitchen/kitchen.js</code></td><td><code>advancePhase</code>、<code>finishPhaseTransition</code>、<code>afterTransition</code>、data 中的 transition 字段、<code>completeStir</code>、新增 <code>playPourIntoPan</code> / <code>finishPourIntoPan</code>、新增入炉 / 出炉动画方法、<code>onBake</code> / <code>startBaking</code> / <code>finishBake</code> / <code>clearBakeTimers</code>、<code>workView</code>（新增入炉镜头分支）、<code>onHide</code> / <code>onUnload</code> 的中断处理、临时诊断字段</td></tr>
+  <tr><td><code>miniprogram/pages/kitchen/kitchen.wxml</code></td><td>卡片节点、冻结帧条件、stage 类名；临时诊断条</td></tr>
+  <tr><td><code>miniprogram/pages/kitchen/kitchen.wxss</code></td><td>卡片与过渡相关规则；临时诊断条样式</td></tr>
+  <tr><td><code>miniprogram/styles/bakery-theme.wxss</code></td><td>卡片主题色规则</td></tr>
+  <tr><td><code>miniprogram/pages/kitchen/assembly.js</code></td><td><code>assemblyTouch</code> 的静默守卫（<b>仅在诊断指向它时</b>）</td></tr>
+  <tr><td><code>miniprogram/pages/kitchen/core/kitchen-assets.js</code></td><td>烤箱门枢轴分组（仅任务三）</td></tr>
+</table>
+<div class="stop">
+  <b>禁止改动清单</b>：存档格式与 key、商城与评分、订单与配方、第一至第三轮已完成项（含 R1–R14）、画布高度处理方式、模型与贴图资源、分包体积、以及任何未在上表列出的文件。
+</div>
+
+<h2>6. 验证与取证要求</h2>
+<ul>
+  <li>每项都要有模拟器实际画面（PNG）与数值日志，统一存 <code>build/r4-20261207/</code>。</li>
+  <li>取证必须走 <code>renderFrame()</code>，并检查 <code>lastRenderError</code> 与 <code>renderPaused</code>。</li>
+  <li>存档：验证前 <code>node build/_r3-storage-check.cjs</code>，验证后 <code>node build/_r3-storage-restore.cjs</code>，逐键核对一致。</li>
+  <li>门禁：<code>node build/verify-kitchen-regressions.cjs</code>（40 项）、<code>node build/verify-n7-craft-steps.cjs</code>（15 项）。</li>
+  <li>未验证项必须如实写明：实体真机、完整接单到出品通关、打包上传。</li>
+  <li>交付时说明：改了哪些文件、做了哪些验证、还有哪些未验证或需要用户亲自确认。</li>
+</ul>
+
+<h2>7. 待用户确认的决策点</h2>
+<table>
+  <tr><th style="width:8%">序号</th><th style="width:42%">决策</th><th>说明</th></tr>
+  <tr><td>1</td><td>任务三「模具飞入」用方案 A 还是方案 B</td><td>A = 缩小进炉、烘烤时透过玻璃可见（推荐）；B = 飞入后消失</td></tr>
+  <tr><td>2</td><td>任务一去掉卡片后，画布高度跳变本轮不处理，是否接受</td><td>备选方案（CSS 平滑）已验证可行，随时可启用</td></tr>
+  <tr><td>3</td><td>任务四先加临时诊断条，是否同意</td><td>会在操作面板上临时多出一行诊断文字，修复后移除</td></tr>
+</table>
+
+<h2>附录 A：本次实测数据汇总</h2>
+<h4>A.1 各阶段画布高度（px，390 宽）</h4>
+<table>
+  <tr><th>阶段</th><th>高度</th><th>阶段</th><th>高度</th></tr>
+  <tr><td>weigh</td><td>413.5</td><td>fill1Pipe / fill2Pipe / coatPipe</td><td>442.3</td></tr>
+  <tr><td>separate</td><td>482</td><td>*Spread</td><td>461</td></tr>
+  <tr><td>yolkMix</td><td>501.5</td><td>*Fruit</td><td>486.5</td></tr>
+  <tr><td>whip</td><td>519</td><td>pipe</td><td>490</td></tr>
+  <tr><td>foldReady</td><td>510.1</td><td>deco</td><td>478.1</td></tr>
+  <tr><td>fold</td><td>519</td><td>write</td><td>361.4</td></tr>
+  <tr><td>bake / nozzle / slice</td><td>510.1</td><td>—</td><td>—</td></tr>
+</table>
+
+<h4>A.2 排查用脚本（只读，不改项目代码）</h4>
+<table>
+  <tr><th style="width:44%">脚本</th><th>用途</th></tr>
+  <tr><td><code>build/_r4-fill2-probe.cjs</code></td><td>第二层夹心诊断：守卫、目标网格状态、射线命中、真实触摸链路</td></tr>
+  <tr><td><code>build/_r4-fill2-probe2.cjs</code></td><td>真实手绘第一层 + 真实摆水果后的第二层诊断</td></tr>
+  <tr><td><code>build/_r4-fill2-probe3.cjs</code></td><td>存档断点恢复路径诊断</td></tr>
+  <tr><td><code>build/_r4-real-touch.cjs</code></td><td>模拟器派发真实触摸事件验证</td></tr>
+  <tr><td><code>build/_r4-geo-probe.cjs</code></td><td>烤箱门 / 烤架 / 碗 / 模具 / 转盘的世界坐标与包围盒</td></tr>
+  <tr><td><code>build/_r4-oven-ray.cjs</code></td><td>烤箱内部射线探查（确认无真实内腔）</td></tr>
+</table>
+<p class="small">数据文件：<code>build/r4-20261207/geo.json</code>、<code>oven-ray.json</code>、<code>fill2-probe*.json</code>、<code>real-touch.json</code>。</p>
+
+<h4>A.3 关键代码锚点（行号会随改动漂移，以函数名为准）</h4>
+<table>
+  <tr><th style="width:34%">位置</th><th>内容</th></tr>
+  <tr><td><code>kitchen.js</code> <code>advancePhase</code></td><td>过渡卡片与冻结帧逻辑（任务一要删）</td></tr>
+  <tr><td><code>kitchen.js</code> <code>completeStir</code> → <code>fold</code> 分支</td><td>入模瞬间切换（任务二要改成动画）</td></tr>
+  <tr><td><code>kitchen.js</code> <code>onBake</code> / <code>startBaking</code> / <code>finishBake</code> / <code>playCoolDown</code></td><td>烤胚时序（任务三要插入开门 / 飞入 / 关门）</td></tr>
+  <tr><td><code>kitchen.js</code> <code>applyOvenLight</code> / <code>ensureOvenGlowExtras</code></td><td>依赖 <code>getObjectByName('oven_door_glass')</code>，门重新挂载后必须仍可用</td></tr>
+  <tr><td><code>kitchen.js</code> <code>workView</code></td><td>各阶段机位规则（任务三新增入炉镜头分支）</td></tr>
+  <tr><td><code>assembly.js</code> <code>assemblyTouch</code></td><td>三个静默守卫（任务四诊断对象）</td></tr>
+  <tr><td><code>assembly.js</code> <code>assemblyHit</code> / <code>currentTargets</code></td><td>射线目标与命中判定（任务四诊断对象）</td></tr>
+  <tr><td><code>core/bowl-fill.js</code> <code>updateBowlFill</code></td><td>碗内液面升降（任务二直接复用）</td></tr>
+  <tr><td><code>core/kitchen-assets.js</code> 烤箱段</td><td>门玻璃材质替换、发光面与状态灯引用（任务三改门枢轴时注意）</td></tr>
+</table>
+
+<p class="small" style="margin-top:8mm">— 文档结束 —</p>
+
+</body>
+</html>

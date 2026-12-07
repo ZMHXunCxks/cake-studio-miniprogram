@@ -1,5 +1,7 @@
 const THREE = require('../libs/three.js')
 const { loadCanvasImage } = require('./canvas-image.js')
+const { createCookieCrumbs, drawCookieAtlas, cookieYaw, crumbCount } = require('./cookie-crumbs.js')
+const { createJamPuddle, JAM_RADIUS } = require('./jam-puddle.js')
 
 function createFruitBump() {
   const size = 64, data = new Uint8Array(size * size * 4)
@@ -28,13 +30,22 @@ async function loadFruitAtlas(page) {
   try {
     const canvas = await page.getCanvas('#tex-fruit')
     if (page._disposed) return
-    const image = await loadCanvasImage(canvas, '/pages/kitchen/images/fruit-toppings.png')
+    const image = await loadCanvasImage(canvas, '/pages/kitchen/images/fruit-toppings.webp')
     if (page._disposed) return
     canvas.width = image.width
     canvas.height = image.height
-    canvas.getContext('2d').drawImage(image, 0, 0)
+    const context = canvas.getContext('2d')
+    context.drawImage(image, 0, 0)
+    let cookieReady = false
+    try {
+      cookieReady = await drawCookieAtlas(canvas, context, page)
+    } catch (error) {
+      console.warn('饼干碎贴图加载失败，使用基础颜色', error.message)
+    }
+    if (page._disposed) return
     page.fruitAtlas = new THREE.CanvasTexture(canvas)
     page.fruitAtlas.colorSpace = THREE.SRGBColorSpace
+    page.fruitAtlas.userData.cookieReady = cookieReady
   } catch (error) {
     console.warn('水果贴图加载失败，使用基础模型', error.message)
   }
@@ -284,28 +295,6 @@ function softChunk(type) {
   return model
 }
 
-function cookie() {
-  const group = new THREE.Group()
-  const geometry = new THREE.CylinderGeometry(.013, .013, .003, 24)
-  const dark = fruitMaterial(0x382b26, .95)
-  for (const y of [-.003, .003]) {
-    const disc = new THREE.Mesh(geometry, dark)
-    disc.position.y = y
-    group.add(disc)
-  }
-  group.add(new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .003, 8), fruitMaterial(0xffead2)))
-  const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(.0013, 5, 3), dark, 8)
-  const transform = new THREE.Object3D()
-  for (let i = 0; i < 8; i++) {
-    transform.position.set(Math.cos(i * Math.PI / 4) * .008, .0044, Math.sin(i * Math.PI / 4) * .008)
-    transform.scale.set(1, .3, 1)
-    transform.updateMatrix()
-    dots.setMatrixAt(i, transform.matrix)
-  }
-  group.add(dots)
-  return group
-}
-
 function createFruitModel(type, atlas, filling = false) {
   const group = new THREE.Group()
   let model
@@ -320,24 +309,14 @@ function createFruitModel(type, atlas, filling = false) {
   } else if (type === 'chocolate') {
     model = chocolate()
   } else if (type === 'jam') {
-    model = new THREE.Group()
-    const body = new THREE.Mesh(new THREE.SphereGeometry(.017, 28, 16), fruitMaterial(0xa92f43, .38))
-    body.scale.set(1,.25,.82)
-    model.add(body)
-    for(let i=0;i<13;i++) {
-      const angle=i*2.39996, radius=.003+.009*Math.sqrt(i/13)
-      const x=Math.cos(angle)*radius, z=Math.sin(angle)*radius*.82
-      const surfaceY=.00425*Math.sqrt(Math.max(.12,1-(x/.017)**2-(z/.01394)**2))
-      const pulp=new THREE.Mesh(new THREE.SphereGeometry(.00062,8,6),fruitMaterial(i%3?0xd45656:0xe7796d,.62))
-      pulp.position.set(x,surfaceY+.00015,z)
-      model.add(pulp)
-    }
+    model = createJamPuddle()
   } else if (type === 'kiwi' || type === 'banana') {
     model = fruitSlice(type)
   } else if (['peach', 'pineapple', 'pudding'].includes(type)) {
     model = softChunk(type)
   } else if (type === 'cookie') {
-    model = cookie()
+    model = createCookieCrumbs(atlas)
+    group.userData.crumbCount = crumbCount
   } else {
     return group
   }
@@ -357,8 +336,9 @@ function createFruitModel(type, atlas, filling = false) {
   group.add(shadow)
   group.userData.contactShadow = shadow
   group.userData.type = type
-  group.userData.radius = filling ? .013 : .019
-  group.rotation.y = (Math.random() - .5) * 1.3
+  group.userData.radius = type === 'jam' ? JAM_RADIUS * (filling ? .73 : 1) : (filling ? .013 : .019)
+  group.userData.minGap = type === 'jam' ? .008 : .023
+  group.rotation.y = type === 'cookie' ? cookieYaw : (Math.random() - .5) * 1.3
   return group
 }
 

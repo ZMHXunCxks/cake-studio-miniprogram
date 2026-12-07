@@ -5,6 +5,7 @@ const { CREAM_COLORS, WISH_INKS, WISH_BOARDS, fillingItems, getItem } = require(
 const { toNDC } = require('./core/touch-map.js')
 const { createDecorationModel } = require('./core/cake-decor.js')
 const { setBagPressure } = require('./core/bag-pressure.js')
+const { liftBagAboveSurface } = require('./core/bag-clearance.js')
 const { disposeScene } = require('./core/dispose-scene.js')
 
 const orders = require('../../core/orders.js')
@@ -14,9 +15,19 @@ const BAG_AXIS = new THREE.Vector3(-1, 0, 0)
 const SQUEEZE_DIRECTION = new THREE.Vector3(.18, -1, -.26).normalize()
 const NOZZLE_LENGTH = .016
 const ROSETTE_DURATION = 1000
+// 奶油花成型后的尺寸：底半径（含星形扰动）与高度，用于把装饰垫到花顶上
+const ROSETTE_RADIUS = .0166
+const ROSETTE_HEIGHT = .02
+const TOP_NORMAL = new THREE.Vector3(0, 1, 0)
 
-// 星形花嘴挤出的奶油花：Lathe 轮廓 + 螺旋星形扰动，越往上越收尖
-function createRosette() {
+// 星形花嘴挤出的奶油花：Lathe 轮廓 + 螺旋星形扰动，越往上越收尖。
+// 几何体与材质按颜色缓存：按住连挤会连续生成很多朵，每朵都新建几何体和材质
+// 会持续申请显存并触发着色器编译，卡顿就出在这里。
+let ROSETTE_GEOMETRY = null
+const ROSETTE_MATERIALS = {}
+
+function rosetteGeometry() {
+  if (ROSETTE_GEOMETRY) return ROSETTE_GEOMETRY
   const profile = []
   for (let i = 0; i <= 10; i++) {
     const t = i / 10
@@ -34,7 +45,22 @@ function createRosette() {
     pos.setZ(i, z * swirl)
   }
   geo.computeVertexNormals()
-  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: 0.48, metalness: 0 }))
+  ROSETTE_GEOMETRY = geo
+  return geo
+}
+
+function rosetteMaterial(color) {
+  const key = String(color)
+  if (!ROSETTE_MATERIALS[key]) {
+    const material = new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: 0.48, metalness: 0 })
+    material.color.set(color)
+    ROSETTE_MATERIALS[key] = material
+  }
+  return ROSETTE_MATERIALS[key]
+}
+
+function createRosette(color) {
+  return new THREE.Mesh(rosetteGeometry(), rosetteMaterial(color))
 }
 
 function createCandle() {
@@ -85,50 +111,113 @@ module.exports = {
     return hits[0]
   },
 
-  finishingTouch(t) {
-    const hit = this.finishingHit(t)
-    if (!hit) return
-    const point = hit.point
-    const local = this.decoGroup.worldToLocal(point.clone())
-    if (Math.sqrt(local.x * local.x + local.z * local.z) > 0.15) return
+  // 落点半径：挤花固定，装饰按品类。
+  spotRadius() {
+    if (this.data.phase === 'pipe') return .014
+    if (this.data.decoType === 'candle') return .006
+    return this.data.phase === 'deco' && getItem(this.data.decoType)?.cat === 'deco' ? .026 : .018
+  },
 
+  // 落点是否可用。'' = 可用；'OUT' = 落在蛋糕外（静默忽略）；其余是给玩家看的提示文案。
+  spotBlockReason(local) {
+    if (Math.sqrt(local.x * local.x + local.z * local.z) > 0.15) return 'OUT'
     // Keep a narrow lane clear for either lettering style. Freeze its bearing at the first placement.
     if (this.wishBearing == null) this.wishBearing = -this.turntable.rotation.y
-    const lane = local.clone().applyAxisAngle(new THREE.Vector3(0,1,0),-this.wishBearing)
+    const lane = local.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.wishBearing)
     const tallDecoration = this.data.phase === 'deco' && (this.data.decoType === 'candle' || getItem(this.data.decoType)?.cat === 'deco')
     const piping = this.data.phase === 'pipe'
     const frontClearance = piping ? .032 : tallDecoration ? .115 : .052
-    if (Math.abs(lane.x) < (piping ? .080 : .105) && lane.z > (piping ? -.032 : -.04) && lane.z < frontClearance) {
-      wx.showToast({title:'这里要写字，挪开一点就好',icon:'none'})
-      return
+    if (Math.abs(lane.x) < (piping ? .080 : .105) && lane.z > (piping ? -.032 : -.04) && lane.z < frontClearance) return '这里要写字，挪开一点就好'
+    const radius = this.spotRadius()
+    if (Math.hypot(local.x, local.z) + radius > .157) return 'OUT'
+    const crowded = this.decoGroup.children.some(item => {
+      // 装饰阶段：奶油花不再挡装饰（挤再多也能摆），装饰会垫到花顶上；装饰之间仍不许重叠。
+      if (this.data.phase === 'deco' && item.userData.isRosette) return false
+      return Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + (item.userData.radius || .014)
+    })
+    if (crowded) return '这里有些挤，试试旁边或撤销上一件'
+    return ''
+  },
+
+  // 装饰落点压在奶油花上时，返回需要垫高的高度。花是锥形：离花心越近越高，
+  // 花心落在装饰范围内就垫到花尖，这样装饰坐在花上而不是穿进花里。
+  rosetteSupport(local, radius) {
+    let lift = 0
+    for (const item of this.decoGroup.children) {
+      if (!item.userData.isRosette) continue
+      const edge = Math.hypot(item.position.x - local.x, item.position.z - local.z) - radius
+      if (edge >= ROSETTE_RADIUS) continue
+      const height = edge <= 0 ? ROSETTE_HEIGHT : ROSETTE_HEIGHT * (1 - edge / ROSETTE_RADIUS)
+      if (height > lift) lift = height
     }
-    const radius = this.data.phase === 'pipe' ? .014 : this.data.decoType === 'candle' ? .006 : tallDecoration ? .026 : .018
-    if (Math.hypot(local.x, local.z) + radius > .157) return
-    const crowded = this.decoGroup.children.some(item =>
-      Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + (item.userData.radius || .014))
-    if (crowded) {
-      wx.showToast({ title: '这里有些挤，试试旁边或撤销上一件', icon: 'none' })
-      return
+    return lift > 0 ? lift + .0012 : 0
+  },
+
+  // R11：按住不动时，手指正下方已被上一朵占住，就以它为圆心一圈圈向外找最近空位。
+  // 在屏幕空间取点再射线求交，保证落点一定贴着奶油面；判定仍走 spotBlockReason。
+  findNearbySpot(t) {
+    const origin = this.decoGroup.getWorldPosition(new THREE.Vector3())
+    const a = origin.clone().project(this.camera)
+    const b = origin.clone().add(new THREE.Vector3(.03, 0, 0)).project(this.camera)
+    const pxPerMeter = Math.hypot((b.x - a.x) * .5 * this.width, (b.y - a.y) * .5 * this.height) / .03
+    if (!(pxPerMeter > 0)) return null
+    const step = Math.max(16, pxPerMeter * .031) // 一圈半径 ≈ 两朵花的间距
+    const maxRadius = pxPerMeter * .12           // 最多找手指周围 12cm
+    for (let ring = 1; ring * step <= maxRadius; ring++) {
+      const count = ring * 6
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + ring * .5
+        const hit = this.finishingHit({
+          x: t.x + Math.cos(angle) * ring * step,
+          y: t.y + Math.sin(angle) * ring * step
+        })
+        if (!hit) continue
+        const local = this.decoGroup.worldToLocal(hit.point.clone())
+        if (!this.spotBlockReason(local)) return { point: hit.point, local }
+      }
     }
+    return null
+  },
+
+  // 返回 'placed' | 'miss' | 'blocked' | 'full'。
+  // auto=true 是「按住连挤」的自动补位：落点被挡不弹提示，改为在手指附近找空位；
+  // 周围都挤满了才返回 'full'，由调用方停止连挤。
+  finishingTouch(t, auto) {
+    const hit = this.finishingHit(t)
+    if (!hit) return 'miss'
+    let point = hit.point
+    let local = this.decoGroup.worldToLocal(point.clone())
+    let reason = this.spotBlockReason(local)
+    if (reason && auto) {
+      const spot = this.findNearbySpot(t)
+      if (!spot) return 'full'
+      point = spot.point
+      local = spot.local
+      reason = ''
+    }
+    if (reason === 'OUT') return 'miss'
+    if (reason) {
+      wx.showToast({ title: reason, icon: 'none' })
+      return 'blocked'
+    }
+
     const phase = this.data.phase
     if (phase === 'pipe') {
-      const rosette = createRosette()
+      const rosette = createRosette(this.creamColorValue || 0xfff6e8)
       rosette.userData.isRosette = true
-      rosette.material.color.set(this.creamColorValue || 0xfff6e8)
       rosette.userData.radius = .014
       rosette.position.set(local.x, local.y + .0006, local.z)
       rosette.visible = false
       this.decoGroup.add(rosette)
       this.pipeQueue.push(rosette)
-      if (!this.pipeMotion) {
-        this.setData({ pipeBusy: true })
-        this.startRosette(Date.now())
-      }
-      return
+      // R11：每次点按都立即起一朵，不再等上一朵播完。
+      this.startRosette(Date.now())
+      this.setData({ pipeBusy: true })
+      return 'placed'
     }
 
     if (phase === 'deco') {
-      if (!this.data.decoOptions.some(item => item.key === this.data.decoType && item.owned !== false)) return
+      if (!this.data.decoOptions.some(item => item.key === this.data.decoType && item.owned !== false)) return 'blocked'
       let item
       if (this.data.decoType === 'candle') {
         item = createCandle()
@@ -138,20 +227,26 @@ module.exports = {
       } else {
         item = this.createFruitModel(this.data.decoType)
       }
+      const radius = this.spotRadius()
       item.userData.type = this.data.decoType
       item.userData.isDecoration = true
       item.userData.radius = radius
       item.position.copy(local)
-      item.position.y = local.y - .0012
+      // 压在奶油花上就垫到花顶，不穿模
+      item.position.y = local.y - .0012 + this.rosetteSupport(local, radius)
       this.decoGroup.add(item)
-      if (fillingItems(getApp().globalData.save || {}).some(option=>option.key===this.data.decoType)) this.dropFruit(item)
+      if (fillingItems(getApp().globalData.save || {}).some(option => option.key === this.data.decoType)) this.dropFruit(item)
       this.setData({ decoCount: this.data.decoCount + 1 })
+      return 'placed'
     }
+    return 'miss'
   },
 
   resetRosetteMotion(showBag) {
     this.pipeQueue = []
     this.pipeMotion = null
+    this.pipeMotions = []
+    this.pipeHold = null
     this.creamStroke = null
     setBagPressure(this.bag, 0)
     this.bag.scale.set(1, 1, 1)
@@ -160,30 +255,55 @@ module.exports = {
     this.bag.visible = showBag
   },
 
+  // R11：多朵并行生长。原先 pipeQueue 串行，每朵要等上一朵 1000ms 播完，
+  // 观感就是「点一下挤一下」。现在每朵独立计时，袋子跟随最新一朵。
   startRosette(now) {
     const rosette = this.pipeQueue.shift()
+    if (!rosette) return
     const point = rosette.getWorldPosition(new THREE.Vector3())
-    this.pipeMotion = { rosette, point, start: now }
+    this.pipeMotions = this.pipeMotions || []
+    this.pipeMotions.push({ rosette, point, start: now, counted: false })
+    this.pipeMotion = this.pipeMotions[this.pipeMotions.length - 1]
     this.bag.quaternion.setFromUnitVectors(BAG_AXIS, SQUEEZE_DIRECTION)
     this.bag.visible = true
     this.advanceRosette(now)
   },
 
   advanceRosette(now) {
-    const { rosette, point, start } = this.pipeMotion
-    const elapsed = now - start
-    if (elapsed >= ROSETTE_DURATION) {
-      rosette.visible = true
-      rosette.scale.set(1, 1, 1)
+    const list = this.pipeMotions || []
+    if (!list.length) {
+      this.pipeMotion = null
+      return
+    }
+    let latest = null
+    for (let i = list.length - 1; i >= 0; i--) {
+      const { rosette, point, start, counted } = list[i]
+      const elapsed = now - start
+      if (elapsed >= ROSETTE_DURATION) {
+        rosette.visible = true
+        rosette.scale.set(1, 1, 1)
+        if (!counted) {
+          this.setData({ rosetteCount: this.data.rosetteCount + 1 })
+        }
+        list.splice(i, 1)
+        continue
+      }
+      const grow = THREE.MathUtils.clamp((elapsed - 180) / 530, 0, 1)
+      rosette.visible = grow > 0
+      rosette.scale.set(.3 + .7 * grow, Math.max(.025, grow), .3 + .7 * grow)
+      latest = { rosette, point, start, elapsed, grow }
+    }
+    // 袋子跟随最新一朵；全部播完后收起。
+    if (!latest) {
+      this.pipeMotion = null
       this.bag.visible = false
       this.bag.scale.set(1, 1, 1)
       setBagPressure(this.bag, 0)
-      this.pipeMotion = null
-      this.setData({ rosetteCount: this.data.rosetteCount + 1, pipeBusy: this.pipeQueue.length > 0 })
-      // 下一朵从下一帧起步，保留袋子离开画面的间隔。
+      this.setData({ pipeBusy: this.pipeQueue.length > 0 })
       return
     }
-    const grow = THREE.MathUtils.clamp((elapsed - 180) / 530, 0, 1)
+    this.pipeMotion = latest
+    const { point, elapsed, grow } = latest
     const approach = Math.max(0, 1 - elapsed / 180)
     const lift = Math.max(0, (elapsed - 750) / 250)
     const squeeze = Math.sin(grow * Math.PI)
@@ -191,8 +311,8 @@ module.exports = {
     this.bag.position.copy(point)
       .addScaledVector(SQUEEZE_DIRECTION, -(NOZZLE_LENGTH + .105 * approach + .145 * lift))
     this.bag.position.y += .002 + .017 * grow
-    rosette.visible = grow > 0
-    rosette.scale.set(.3 + .7 * grow, Math.max(.025, grow), .3 + .7 * grow)
+    // N5 净空保险：袋身任何部分都不得进入奶油面（正常姿态下不会触发）
+    liftBagAboveSurface(this.bag, point, TOP_NORMAL)
   },
 
   onFinishPipe() {
@@ -389,6 +509,10 @@ module.exports = {
     try { wx.removeStorageSync('cake_studio_checkpoint') } catch (e) {}
     this.checkpoint = null
 
+    // R12：出品前确保祝福挂在成品上并可见。原先若祝福在写完后被隐藏（清空输入、
+    // 切阶段或转盘带动），出品与弹窗背景里就看不到祝福。
+    this.ensureWishVisible()
+
     this.advancePhase({
       phase: 'result',
       stages: this.buildStagesFor('result'),
@@ -402,7 +526,59 @@ module.exports = {
       level: save.level,
       totalCoins: save.coins,
       leveledUp,
+      resultModalOpen: true, admireMode: false, resultModalLeaving: false,
+      resultBackdrop: this.captureResultBackdrop(),
       tip: '出品完成！点「再接一单」开始新的订单'
+    })
+  },
+
+  // R12：出品与弹窗期间保证祝福可见。祝福挂点跟随蛋糕，不随转盘转动走偏。
+  ensureWishVisible() {
+    const text = (this.appliedWish || this.data.wish || '').trim()
+    if (!text || !this.wishPlane || !this.wishMount) return
+    this.wishPlane.visible = true
+    if (this.chocolateBoard) this.chocolateBoard.visible = this.data.wishMode === 'plaque'
+    // 挂点保持在蛋糕上，避免出品阶段蛋糕姿态变化把它甩到别处
+    if (this.wishMount.parent !== this.cake) this.cake.add(this.wishMount)
+    // 重新渲染一次祝福贴图，防止纹理被释放后变空白
+    if (this.wishPlane.material.map) this.wishPlane.material.map.needsUpdate = true
+  },
+
+  // 弹窗期间原生 webgl canvas 层级高于普通 view，会把弹窗卡片盖住（与订单详情浮层同一问题）。
+  // 打开弹窗前先读出当前渲染帧当背景，再由 WXML 隐藏 canvas。
+  captureResultBackdrop() {
+    try {
+      if (!this.canvas?.toDataURL || !this.webglRenderer) return ''
+      this.contactShadows?.update()
+      this.webglRenderer.render(this.scene, this.camera)
+      return this.canvas.toDataURL('image/jpeg', .46)
+    } catch (error) {
+      return ''
+    }
+  },
+
+  // 关闭「恭喜」弹窗进入欣赏模式：成品完整可见、可转动视角
+  onCloseResultModal() {
+    if (!this.data.resultModalOpen || this.data.resultModalLeaving) return
+    this.setData({ resultModalLeaving: true })
+    clearTimeout(this.resultModalTimer)
+    this.resultModalTimer = setTimeout(() => {
+      this.resultModalTimer = null
+      if (this._disposed || this.data.phase !== 'result') return
+      this.setData({ resultModalOpen: false, resultModalLeaving: false, admireMode: true, resultBackdrop: '' })
+    }, 300)
+  },
+
+  // 欣赏模式下重新打开结果弹窗
+  onReopenResult() {
+    if (this.data.phase !== 'result') return
+    clearTimeout(this.resultModalTimer)
+    this.resultModalTimer = null
+    // R12：重开弹窗前确保祝福仍在成品上，背景截帧才包含祝福。
+    this.ensureWishVisible()
+    this.setData({
+      resultModalOpen: true, resultModalLeaving: false, admireMode: false,
+      resultBackdrop: this.captureResultBackdrop()
     })
   },
 
@@ -411,8 +587,19 @@ module.exports = {
     wx.navigateTo({ url: '/pages/shop/shop' })
   },
 
+  // R13：回到主界面。首页不是 tabBar 页面，用 reLaunch 清空页面栈，
+  // 避免从首页再进厨房时带着上一单的残留状态。本单结算在进入 result 时已完成。
+  onGoHome() {
+    if (this.data.phase !== 'result') return
+    clearTimeout(this.resultModalTimer)
+    this.resultModalTimer = null
+    wx.reLaunch({ url: '/pages/home/home' })
+  },
+
   onNextOrder() {
     this.settled = false
+    clearTimeout(this.resultModalTimer)
+    this.resultModalTimer = null
     this.onRestart()
     this.setData({
       order: this.createOrder(),
@@ -421,7 +608,8 @@ module.exports = {
       wish: '',
       score: 0,
       coinsEarned: 0,
-      starterBonus: 0, scoreDetails: [], rewardReason: ''
+      starterBonus: 0, scoreDetails: [], rewardReason: '',
+      resultModalOpen: false, resultModalLeaving: false, admireMode: false, resultBackdrop: ''
     })
     this.buildOptions()
   }

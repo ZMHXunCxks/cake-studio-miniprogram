@@ -1,4 +1,4 @@
-// Six paintings share one safe area on the rear wall. Old saves use these positions.
+// Old records without wallId retain their rear-wall coordinates (x × 1.18 metres).
 const ART_LAYOUT = {
   catPhoto1Art: { x: -.65, y: 1.15, width: .30, height: .40 },
   catPhoto2Art: { x: .65, y: 1.15, width: .30, height: .40 },
@@ -8,14 +8,27 @@ const ART_LAYOUT = {
   catLoungeArt: { x: 1.23, y: 1.29, width: .44, height: .44 }
 }
 
-const AREA = { left: -1.8, right: 1.8, bottom: .9, top: 1.9 }
+const ART_WALLS = { back: { span: 5.2, yaw: 0 }, left: { span: 4.6, yaw: Math.PI / 2 }, right: { span: 4.6, yaw: -Math.PI / 2 }, front: { span: 5.2, yaw: Math.PI } }
 const GAP = .025
 
-function inside(key, x, y) {
+function inside(key, x, y, wallId = 'back') {
   const frame = ART_LAYOUT[key]
-  return !!frame && Number.isFinite(x) && Number.isFinite(y) &&
-    x - frame.width / 2 >= AREA.left && x + frame.width / 2 <= AREA.right &&
-    y - frame.height / 2 >= AREA.bottom && y + frame.height / 2 <= AREA.top
+  const wall = ART_WALLS[wallId]
+  if (!frame || !wall || !Number.isFinite(x) || !Number.isFinite(y)) return false
+  const u = x * 1.18, half = frame.width / 2
+  if (Math.abs(u) + half > wall.span / 2 - .03 || y - frame.height / 2 < .25 || y + frame.height / 2 > 2.65) return false
+  // Painted window and door openings remain clear; furniture is checked against the live scene.
+  if (wallId === 'left' && u + half > -1.15 && u - half < 1.1 && y + frame.height / 2 > .55) return false
+  if (wallId === 'front' && u + half > .185 && u - half < 2.045 && y - frame.height / 2 < 2.75) return false
+  return true
+}
+
+function positionValue(x, y, wallId) { return wallId === 'back' ? { x, y } : { x, y, wallId } }
+
+function artTransform(key, positions = {}) {
+  const point = resolveArtPosition(key, positions), wallId = point.wallId || 'back', u = point.x * 1.18
+  const pose = wallId === 'left' ? [-2.574, point.y, .8 - u, 1, 0] : wallId === 'right' ? [2.574, point.y, .8 + u, -1, 0] : wallId === 'front' ? [-u, point.y, 3.074, 0, -1] : [u, point.y, -1.474, 0, 1]
+  return { position: pose.slice(0, 3), normal: [pose[3], 0, pose[4]], yaw: ART_WALLS[wallId].yaw, wallId }
 }
 
 function normalizeArtPositions(raw) {
@@ -23,7 +36,8 @@ function normalizeArtPositions(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return positions
   for (const key of Object.keys(ART_LAYOUT)) {
     const value = raw[key]
-    if (value && inside(key, value.x, value.y)) positions[key] = { x: value.x, y: value.y }
+    const wallId = value && (value.wallId || 'back')
+    if (value && inside(key, value.x, value.y, wallId)) positions[key] = positionValue(value.x, value.y, wallId)
   }
   return positions
 }
@@ -32,19 +46,21 @@ function resolveArtPosition(key, positions = {}) {
   const frame = ART_LAYOUT[key]
   if (!frame) return null
   const value = positions && positions[key]
-  return value && inside(key, value.x, value.y)
-    ? { x: value.x, y: value.y }
+  const wallId = value && (value.wallId || 'back')
+  return value && inside(key, value.x, value.y, wallId)
+    ? positionValue(value.x, value.y, wallId)
     : { x: frame.x, y: frame.y }
 }
 
-function canPlaceArt(key, x, y, positions = {}, occupiedKeys = Object.keys(ART_LAYOUT)) {
-  if (!inside(key, x, y)) return false
+function canPlaceArt(key, x, y, positions = {}, occupiedKeys = Object.keys(ART_LAYOUT), wallId = 'back') {
+  if (!inside(key, x, y, wallId)) return false
   const frame = ART_LAYOUT[key]
   for (const otherKey of occupiedKeys) {
     if (otherKey === key || !ART_LAYOUT[otherKey]) continue
     const other = ART_LAYOUT[otherKey]
     const point = resolveArtPosition(otherKey, positions)
-    if (Math.abs(x - point.x) < (frame.width + other.width) / 2 + GAP &&
+    if ((point.wallId || 'back') !== wallId) continue
+    if (Math.abs((x - point.x) * 1.18) < (frame.width + other.width) / 2 + GAP &&
         Math.abs(y - point.y) < (frame.height + other.height) / 2 + GAP) return false
   }
   return true
@@ -67,4 +83,4 @@ function findAvailableArtPosition(key, positions = {}, occupiedKeys = Object.key
   return best
 }
 
-module.exports = { ART_LAYOUT, normalizeArtPositions, resolveArtPosition, canPlaceArt, findAvailableArtPosition }
+module.exports = { ART_LAYOUT, ART_WALLS, artTransform, normalizeArtPositions, resolveArtPosition, canPlaceArt, findAvailableArtPosition }

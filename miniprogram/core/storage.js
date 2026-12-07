@@ -50,12 +50,13 @@ function toggleEnvironment(snapshot, key) {
   return save(next) ? next : null
 }
 
-function setArtPosition(snapshot, key, x, y) {
+function setArtPosition(snapshot, key, x, y, wallId = 'back') {
   if (!ART_LAYOUT[key] || !(snapshot.owned || []).includes(key)) return { error: '请先购买这幅挂画' }
   const positions = normalizeArtPositions(snapshot.artPositions)
   const occupied = (snapshot.owned || []).filter(item => ART_LAYOUT[item])
-  if (!canPlaceArt(key, x, y, positions, occupied)) return { error: '这里放不下挂画，请点墙面空白处' }
-  const next = { ...snapshot, artPositions: { ...positions, [key]: { x, y } } }
+  if (!canPlaceArt(key, x, y, positions, occupied, wallId)) return { error: '这里放不下挂画，请选墙面空白处' }
+  const point = wallId === 'back' ? { x, y } : { x, y, wallId }
+  const next = { ...snapshot, artPositions: { ...positions, [key]: point } }
   return save(next) ? { save: next } : { error: '位置未保存，请重试' }
 }
 

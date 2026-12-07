@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>N1 切片同步切痕 · 验收报告</title>
+<style>body{font:16px/1.7 "Microsoft YaHei",sans-serif;max-width:1100px;margin:32px auto;padding:0 20px;color:#34251d;background:#fffaf2}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #c9b8a8;padding:8px;text-align:left}code{background:#f1e4ce;padding:2px 5px}img{max-width:100%;height:auto}a{color:#78421e}h1,h2{color:#5e341f}pre{background:#f1e4ce;padding:14px;white-space:pre-wrap}.ok{border-left:5px solid #6b8f5e;padding:12px;background:#eef6ec}</style></head><body>
+<h1>【N1 完成】切片同步显示切痕</h1>
+<p>日期：2026-12-06。范围仅 N1；N2–N13 未开始。不 commit、不 push、不上传、不发布。业务代码仅修改 assembly.js，新增 core/cut-trace.js；其他本轮开始时已有成果保持。</p>
+<p class="ok">结果：有效锯切期间出现随刀位增长、加宽和加深的窄切痕；2050ms 保留完整切痕，2400ms 移片时隐藏。切痕复用一个网格和一套几何/材质，取消、重做、页面隐藏时清理，退出时释放。</p>
+
+<h2>改动文件与关键行号</h2>
+<table><tr><th>文件</th><th>关键行号与用途</th></tr>
+<tr><td><code>miniprogram/pages/kitchen/assembly.js</code></td><td>9：引入切痕；162：取消清理；178：退刀前完整切痕；190：锯切过程更新；206：移片清理。仅新增引用和四处调用。</td></tr>
+<tr><td><code>miniprogram/pages/kitchen/core/cut-trace.js</code>（新增）</td><td>9：创建并复用网格；22：切割表面截面；37：读取当前胚片边缘顶点；50：蛋糕局部坐标；69：随刀推进更新；114：隐藏。</td></tr>
+<tr><td><code>build/verify-n1-cut-trace.cjs</code>（新增）</td><td>68：两刀进度及终点；124：表面贴合和变换；146：重做后 100% 可见性；192：取消/后台/复用；226：旧断点；246：重做/释放。</td></tr>
+<tr><td><code>build/n1-live.cjs</code>（新增）</td><td>32：导出实际画布；65：同场景开关切痕测像素；156：旧断点保存/取消；另含两刀三阶段、最终分块和不加速真实时钟验证。</td></tr>
+<tr><td><code>build/n1-checks.cjs</code>（新增）</td><td>11：执行测试并留原始输出；其后核对源码范围、保护文件哈希、本地体积及最终画面对比，生成拼图。</td></tr>
+<tr><td><code>docs/superpowers/plans/2026-12-06-n1-cut-trace.md</code>（新增）</td><td>N1 范围、边界、验收与执行记录。本报告及 build/n1-20261206/ 为配套交付资料，不进入小程序包。</td></tr></table>
+
+<h2>截图</h2>
+<p>百分比按有效锯切区间 650–2050ms 计算，不包含进刀和移片。25% = 1000ms，60% = 1490ms，100% = 2050ms。使用原生产模型与切片方法，在内存中固定采样时钟，直接导出 WebGL（硬件加速绘图）画布；未补画切痕。</p>
+<img src="../build/n1-20261206/n1-cut-progress.png" alt="第一刀 25%、60%、100% 切痕进度拼图">
+<table><tr><th>进度</th><th>第一刀原图</th><th>第二刀原图</th><th>切痕可见像素：第一刀 / 第二刀</th></tr>
+<tr><td>25% · 1000ms</td><td><a href="../build/n1-20261206/after-cut1-25.png">build/n1-20261206/after-cut1-25.png</a></td><td><a href="../build/n1-20261206/after-cut2-25.png">build/n1-20261206/after-cut2-25.png</a></td><td>35 / 34</td></tr>
+<tr><td>60% · 1490ms</td><td><a href="../build/n1-20261206/after-cut1-60.png">build/n1-20261206/after-cut1-60.png</a></td><td><a href="../build/n1-20261206/after-cut2-60.png">build/n1-20261206/after-cut2-60.png</a></td><td>734 / 685</td></tr>
+<tr><td>100% · 2050ms</td><td><a href="../build/n1-20261206/after-cut1-100.png">build/n1-20261206/after-cut1-100.png</a></td><td><a href="../build/n1-20261206/after-cut2-100.png">build/n1-20261206/after-cut2-100.png</a></td><td>1451 / 1369</td></tr></table>
+<p>像素计数方法：同一帧、同一相机，保持深度测试，分别显示/隐藏切痕并渲染；逐像素比较 RGB，任一通道有变化即计数。对应无切痕控制图为同名 <code>-no-trace.png</code> 文件。</p>
+
+<h2>数值证据与实跑命令</h2>
+<p>以下命令从项目根目录 <code>D:\软件\workb缓存\微信小程序</code> 运行。未修改原有审核或回归断言。</p>
+<table><tr><th>实跑命令</th><th>原始结果</th><th>原始记录</th></tr>
+<tr><td><code>node --test --test-reporter=tap build/verify-n1-cut-trace.cjs</code></td><td>tests 7，pass 7，fail 0，退出码 0</td><td><a href="../build/n1-20261206/unit-final.tap">unit-final.tap</a></td></tr>
+<tr><td><code>node build/audit-final-look.cjs</code></td><td>13/13，退出码 0</td><td><a href="../build/n1-20261206/audit-final-look.txt">audit-final-look.txt</a></td></tr>
+<tr><td><code>node build/verify-kitchen-regressions.cjs</code></td><td>通过 40 项，失败 0 项，退出码 0</td><td><a href="../build/n1-20261206/verify-kitchen-regressions.txt">verify-kitchen-regressions.txt</a></td></tr>
+<tr><td><code>node build/n1-live.cjs</code></td><td>10/10，10 个两刀采样点，运行异常 0，退出码 0；真实时钟另取 29 帧，3425ms 采到首刀完成</td><td><a href="../build/n1-20261206/after-live.json">after-live.json</a></td></tr>
+<tr><td><code>node build/n1-checks.cjs</code></td><td>依次实跑上面三套本地检查并汇总源码、体积与最终像素比较，退出码 0</td><td><a href="../build/n1-20261206/checks-summary.json">checks-summary.json</a></td></tr></table>
+<p>复跑 live 需要本机微信开发者工具已开启自动化端口 <code>ws://127.0.0.1:9420</code>。脚本先备份当次真实存档，在 finally 中恢复并逐项核对，最后返回首页。默认不调用不稳定的原生整屏截图接口。</p>
+<ul>
+<li>两刀各阶段绘制调用均比修改前同阶段增加 1；六个采样值为第一刀 65 / 65 / 68，第二刀 68 / 68 / 70。样本最高 76，均低于 100。</li>
+<li>两刀在 3399ms 已停放与 3400ms 完成时，逐项比对三片胚的父节点、坐标、可见性、sliceCount 与阶段，均与修改前记录相同；最终阶段保持 <code>fill1Pipe</code>，<code>sliceCount=2</code>。跨次运行未固定 UI 自适应画布与布局时序，第二刀完成图的画布高度分别为 1020 / 884；不宣称整图像素一致。切痕可见性数字来自同一帧开关切痕的对照，不受跨次布局差异影响。</li>
+<li>本地厨房目录 1,892,285 字节（1847.9345703125 KiB）；本地主包目录合计 1,828,660 字节（1785.80078125 KiB）；二者均低于 2,097,152 字节。本轮厨房源码增加 4,940 字节。此为本地未压缩文件合计，未重新预览打包或上传。</li>
+<li>源码基线 123 文件中，仅 assembly.js 修改，另外新增 cut-trace.js，其余 122 文件哈希不变。kitchen.js、scene-kitchen.js、kitchen-kit.glb.br、project.config.json、两个原回归脚本均核对未变。</li>
+</ul>
+
+<h2>sliceCount 与存档</h2>
+<p>存档键结构、保存/恢复函数未修改。切片阶段仍只从旧断点恢复 0（未完成第一刀）或 1（第一刀完成）；第二刀结束沿用原流程把计数置 2 并进入 fill1Pipe。连续进度及切痕对象只在运行时存在。</p>
+<p>实际模拟器分别恢复 sliceCount=0/1，在切割中保存，读回仍分别为 0/1；存档字段仍为 phase、recipe、eggsLeft、sliceCount、turnSpeed、creamLayers、fruitLayers、coatCoverage、order。取消后 cutting=false、cutMotion 清空、切痕隐藏。最终 storage 与 globalSave 均恢复至该次运行前快照并核对一致。</p>
+
+<h2>取证过程与文档偏差</h2>
+<p>初次专项在原业务上 6 项中通过 1 项、失败 5 项，原因均为缺少切痕。初版实现虽通过对象显隐检查，实图发现第二刀 100% 与原图差异 0 像素：重做流程 fitLayer 会直接压平胚片下缘，而初版半径依据未更新的参数轮廓，切痕被模型遮挡。新增实际相机射线测试后先复现失败，再改为读取当前顶点，最终 7/7。正常高度及最矮正常高度 76% 的两刀均覆盖；独立审查四组从 0/21 个可见方位变为 21/21。</p>
+<p>切痕采用表面窄阴影表现凹口，未真正切割网格；与文档允许的薄暗色条方向一致。原刀高、刀程和时间轴保持，未顺带调整既有消泡后刀高与接缝高度差。无范围偏差。</p>
+<p>一次可选原生整屏截图接口超时，失败运行仍恢复存档。失败记录 <a href="../build/n1-20261206/after-live-native-screenshot-timeout.json">after-live-native-screenshot-timeout.json</a> 保留，不计为通过；最终使用实际画布导出整轮重跑成功。初版证据 <a href="../build/n1-20261206/after-live-initial.json">after-live-initial.json</a>、红灯输出 <a href="../build/n1-20261206/unit-red.txt">unit-red.txt</a> / <a href="../build/n1-20261206/unit-visibility-red.txt">unit-visibility-red.txt</a> 均保留。</p>
+<p>独立审查记录：<a href="../build/n1-20261206/review.md">review.md</a>；实现细节：<a href="../build/n1-20261206/implementation-report.md">implementation-report.md</a>。</p>
+
+<h2>未验证与下一步</h2>
+<ul><li>实体 iOS / Android、320×568 短屏的实际渲染与手指操作未测。本次为 iPhone 12/13 (Pro) 模拟器，390×844 屏幕、390×753 页面、基础库 3.18.0。</li><li>未从称料开始重走一张完整订单；本轮从切片旧断点进入，覆盖两刀与第一层挤奶油的阶段交接。</li><li>未建立跨次运行、固定视口的最终整图像素一致证明；已验证分块状态、坐标及阶段相同。</li><li>未重新预览打包、上传、发布；本地字节数不冒充新打包实测结果。切痕宽度、深浅和自然程度仍由用户看图审核。</li></ul>
+<p><strong>N1 交付后停下，等待审核。N2–N13 未执行。</strong></p>
+</body></html>

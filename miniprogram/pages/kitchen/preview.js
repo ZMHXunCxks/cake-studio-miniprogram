@@ -2,17 +2,26 @@ const { configureRenderer } = require('./core/render-style.js')
 const { loadKitchenAssets } = require('./core/kitchen-assets.js')
 const THREE = require('./libs/three.js')
 const adapter = require('./core/gl-adapter.js')
-const { buildKitchen } = require('./core/scene-kitchen.js')
+const { buildKitchen, COUNTER_TOP, COUNTER_Z, addCounterFrontRoundover } = require('./core/scene-kitchen.js')
 const { applyDecor, decorView, loadDecorTextures } = require('./core/scene-decor.js')
 const { applyWallTexture, disposeWallTexture } = require('./core/wall-texture.js')
+const { applyFloorTexture } = require('./core/bakery-room.js')
 const { loadFruitAtlas, createFruitModel } = require('./core/fruit-models.js')
 const { createDecorationModel } = require('./core/cake-decor.js')
 const { disposeScene } = require('./core/dispose-scene.js')
+const { addSunPatch, addWallGlow } = require('./core/light-patch.js')
+const { wallPointFromTouch } = require('./core/wall-hit.js')
+const { buildEnvironment } = require('./core/environment-map.js')
+const { addPlant } = require('./core/plant-decor.js')
+const { unifyMaterials, attachShelfLabels } = require('./core/material-kit.js')
 const { CATALOG, CREAM_COLORS, getItem } = require('../../core/catalog.js')
+const { ART_LAYOUT, artTransform, canPlaceArt } = require('../../core/decor-positions.js')
 const TAP_SLOP = 12
+const ART_EDGE = 28          // 指针距画面边缘多少像素内触发自动转向
+const ART_PAN_SPEED = .7     // 边缘转向速度（与厨房 advanceDecorDrag 一致）
 
 Page({
-  data: { ready: false, error: '', renderPaused: false, canvasWidth: '100%', canvasHeight: '100%', selected: {}, options: [], environment: false, count: 0, layer: false, cream: 'white', colors: CREAM_COLORS, placed: false, viewPreset: 'front' },
+  data: { ready: false, error: '', renderPaused: false, canvasWidth: '100%', canvasHeight: '100%', selected: {}, options: [], environment: false, count: 0, layer: false, cream: 'white', colors: CREAM_COLORS, placed: false, viewPreset: 'front', artMoving: false, artMovingKey: '' },
   onLoad(options) {
     this._disposed = false
     this._sampleOnly = true
@@ -48,6 +57,16 @@ Page({
       assets.install(this.context)
       const ctx = this.context
       this.scene = ctx.scene; this.camera = ctx.camera; this.walls = ctx.walls
+      // 与厨房保持同一套建模与材质：木纹/牛皮纸统一、前缘收口、货架标签、环境反射。
+      this.unifiedCount = await unifyMaterials(this, ctx.scene)
+      if (this._disposed) return
+      addCounterFrontRoundover(THREE, ctx.scene)
+      this.labelCount = await attachShelfLabels(this, ctx.ingredients, THREE)
+      if (this._disposed) return
+      if (this.webglRenderer) {
+        this.envMap = buildEnvironment(this.webglRenderer)
+        if (this.envMap) this.scene.environment = this.envMap
+      }
       this.camera.aspect = this.width / this.height
       this.camera.updateProjectionMatrix()
       ctx.cake.visible = true; ctx.pan.visible = false
@@ -56,8 +75,15 @@ Page({
       this.trialGroup = new THREE.Group(); ctx.cake.add(this.trialGroup)
       this.decorGroup = new THREE.Group(); this.scene.add(this.decorGroup)
       this.raycaster = new THREE.Raycaster()
-      await Promise.all([applyWallTexture(this, '/pages/kitchen/images/bakery-walls-v2.jpg'), loadFruitAtlas(this), loadDecorTextures(this, THREE)])
+      await Promise.all([applyFloorTexture(this, THREE), applyWallTexture(this, '/pages/kitchen/images/bakery-walls-v3.webp'), loadFruitAtlas(this), loadDecorTextures(this, THREE)])
       if (this._disposed) return
+      // 与厨房同一套光照氛围：桌面窗光斑、墙面暖光、绿植。
+      this.sunPatch = addSunPatch(this.scene, COUNTER_TOP + 0.006, COUNTER_Z)
+      this.wallGlow = addWallGlow(this.scene, 4.4, 2.65, -1.497)
+      addPlant(this).then((plant) => {
+        if (plant && !this._disposed) this.plantDecor = plant
+        else if (plant) plant.dispose()
+      })
       this.configureCake()
       this.selectProduct(this.data.selected)
       this.renderPreview()
@@ -87,22 +113,42 @@ Page({
       this.setData({ renderPaused: false })
     }
     this.context.contactShadows?.update()
+    this.advanceTrialArtDrag(Date.now())
     this.webglRenderer.render(this.scene, this.camera)
   },
   refreshDecor() {
     if (this.decorGroup) applyDecor(THREE, this.decorGroup, this.activeEnv, this.decorTextures, this.kitchenAssets, this.baseArtPositions)
   },
+  // 与厨房 assembly.js 的 fitLayer 同源：把胚片底面顶点下移 0.014 让出夹心厚度，
+  // 并显示该层的接缝圆柱。绝对赋值，可反复调用。
+  fitTrialLayer(sliceIndex, filled) {
+    const ctx = this.context
+    const slice = ctx.slices[sliceIndex]
+    const pos = slice.geometry.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) < 0) pos.setY(i, -ctx.SLICE_H / 2 + (filled ? .014 : 0))
+    }
+    pos.needsUpdate = true
+    slice.geometry.computeBoundingSphere()
+    ctx.fillings[sliceIndex - 1].seam.visible = filled
+  },
   configureCake() {
     const ctx = this.context
     const layer = this.data.layer && !this.data.environment
-    ctx.slices.forEach((slice, index) => { slice.visible = !layer || index === 0 })
-    ctx.fillings[0].smooth.visible = layer
-    ctx.fillings[0].smooth.material.transparent = false
-    ctx.fillings[0].smooth.material.alphaTest = 0
+    // 试夹心与实机 fill2Fruit 阶段同形态：两层胚 + 两层夹心，最上层胚片尚未盖上，
+    // 外层抹面隐藏，材料放在第二层夹心的光滑奶油面上。
+    ctx.slices.forEach((slice, index) => { slice.visible = !layer || index < 2 })
+    this.fitTrialLayer(1, layer)
+    ctx.fillings.forEach((filling, index) => {
+      if (index > 1) return
+      filling.smooth.visible = layer
+      filling.smooth.material.transparent = false
+      filling.smooth.material.alphaTest = 0
+    })
     ctx.outer.top.smooth.visible = ctx.outer.side.smooth.visible = ctx.outer.lip.visible = !layer
     ctx.outer.top.smooth.material.transparent = ctx.outer.side.smooth.material.transparent = false
-    this.surface = layer ? ctx.fillings[0].smooth : ctx.outer.top.smooth
-    this.surfaceHeight = layer ? ctx.SLICE_H + .004 : .143
+    this.surface = layer ? ctx.fillings[1].smooth : ctx.outer.top.smooth
+    this.surfaceHeight = layer ? ctx.SLICE_H * 2 + .004 : .143
   },
   selectProduct(item) {
     this.setData({ selected: item }, () => this.queueResize())
@@ -123,6 +169,7 @@ Page({
   },
   onResetView() {
     if (!this.context) return
+    if (this.data.artMoving) this.cancelTrialArtDrag()
     this.touchStart = this.touchLast = this.pinchStart = null
     this.zoom = 1
     if (this.data.environment) {
@@ -147,6 +194,12 @@ Page({
     if (key === 'right') this.yaw = .55
     if (key === 'wide') this.zoom = 1.5
     if (key === 'top' && !this.data.environment) this.elevation = 1.48
+    if (key === 'room') {
+      // 室内完全全景：拉远并抬高，镜头仍留在屋内（updateCamera 会把环境模式机位夹在房间范围内）
+      this.zoom = 1.6
+      this.yaw = 0
+      this.elevation = .6
+    }
     this.setData({ viewPreset: key })
     this.updateCamera()
   },
@@ -189,12 +242,13 @@ Page({
     const color = CREAM_COLORS.find(item => item.key === e.currentTarget.dataset.key)
     if (!color || !this.data.ready) return
     this.setData({ cream: color.key })
-    for (const surface of [this.context.outer.top.smooth, this.context.outer.side.smooth, this.context.fillings[0].smooth]) surface.material.color.set(color.value)
+    for (const surface of [this.context.outer.top.smooth, this.context.outer.side.smooth, this.context.fillings[0].smooth, this.context.fillings[1].smooth]) surface.material.color.set(color.value)
   },
   placeAt(x, z, sample = false) {
     if (this.trialGroup.children.length >= 16) return wx.showToast({ title: '试摆最多 16 件，可以先撤销或清空', icon: 'none' })
     const item = this.data.selected
-    const radius = item.cat === 'deco' ? .028 : .016
+    // 果酱是摊状（半径 2.7cm），要能叠成一片；顶饰 .016、装饰 .028 维持不变
+    const radius = item.cat === 'deco' ? .028 : (item.key === 'jam' ? .026 : .016)
     if (Math.hypot(x, z) + radius > .15) return wx.showToast({ title: '请点蛋糕表面放材料', icon: 'none' })
     // The centered demo item is only a preview sample; let the first real tap replace it.
     if (!sample && this._sampleOnly && this.trialGroup.children.length) this.onClear()
@@ -232,6 +286,84 @@ Page({
     const a = this.point(touches[0]), b = this.point(touches[1])
     return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
   },
+  // ---------- 试摆挪画（不写存档，只改本页 baseArtPositions 副本） ----------
+  // 射线求四墙交点，与厨房 decorWallPoint 共用 core/wall-hit.js；
+  // 区别是位置表取本页副本、不落盘，也不做家具遮挡判断。
+  trialWallPoint(t) {
+    const key = this.data.artMovingKey
+    if (!key) return null
+    const found = wallPointFromTouch(THREE, this, t)
+    if (!found) return null
+    const owned = (getApp().globalData.save?.owned || []).filter(k => ART_LAYOUT[k])
+    if (!canPlaceArt(key, found.point.x, found.point.y, this.baseArtPositions, owned, found.wallId)) return null
+    return found.point
+  },
+  previewTrialArtAt(t) {
+    const point = this.trialWallPoint(t)
+    this.artDragPoint = point
+    const frame = this.artDragFrame?.frame
+    if (point && frame) {
+      const pose = artTransform(this.data.artMovingKey, { [this.data.artMovingKey]: point })
+      frame.position.fromArray(pose.position); frame.rotation.set(0, pose.yaw, 0)
+      this.renderPreview()
+    }
+    return point
+  },
+  beginTrialArtDrag(t) {
+    if (!this.data.environment || !this.decorGroup) return false
+    this.scene.updateMatrixWorld(true); this.camera.updateMatrixWorld()
+    this.raycaster.setFromCamera(new THREE.Vector2(t.x / this.width * 2 - 1, 1 - t.y / this.height * 2), this.camera)
+    const frames = this.decorGroup.children.filter(o => ART_LAYOUT[o.name])
+    const hit = this.raycaster.intersectObjects(frames, true)[0]
+    let key = ''
+    for (let node = hit?.object; node && node !== this.decorGroup; node = node.parent) {
+      if (ART_LAYOUT[node.name]) { key = node.name; break }
+    }
+    if (!key) return false
+    const frame = this.decorGroup.getObjectByName(key)
+    this.artDragFrame = frame ? { frame, position: frame.position.clone(), quaternion: frame.quaternion.clone() } : null
+    this.artDragPoint = null
+    this.artPanAt = null
+    this.setData({ artMoving: true, artMovingKey: key })
+    return true
+  },
+  cancelTrialArtDrag() {
+    const saved = this.artDragFrame
+    if (saved) { saved.frame.position.copy(saved.position); saved.frame.quaternion.copy(saved.quaternion) }
+    this.artDragFrame = this.artDragPoint = null
+    this.artPanAt = null
+    this.setData({ artMoving: false, artMovingKey: '' })
+    this.renderPreview()
+  },
+  // 落点只写本页副本，不调 storage.setArtPosition —— 试摆不写存档。
+  commitTrialArt() {
+    const key = this.data.artMovingKey, point = this.artDragPoint
+    if (!key || !point) { this.cancelTrialArtDrag(); return wx.showToast({ title: '请选门窗、柜架之外的墙面空白处', icon: 'none' }) }
+    this.baseArtPositions = { ...this.baseArtPositions, [key]: point }
+    this.artDragFrame = this.artDragPoint = null
+    this.artPanAt = null
+    this.setData({ artMoving: false, artMovingKey: '' })
+    this.refreshDecor()
+    this.renderPreview()
+    wx.showToast({ title: '试摆位置已调整（未保存）', icon: 'none' })
+  },
+  // 指针贴近画面左右边缘时自动转动视角，方便够到旁边的墙。
+  advanceTrialArtDrag(now) {
+    if (!this.data.artMoving || !this.artDragLast) { this.artPanAt = now; return }
+    const dt = Math.min(.05, Math.max(0, (now - (this.artPanAt || now)) / 1000))
+    this.artPanAt = now
+    const edge = this.artDragLast.x < ART_EDGE ? -1 : this.artDragLast.x > this.width - ART_EDGE ? 1 : 0
+    if (!edge) return
+    this.yaw = THREE.MathUtils.clamp(this.yaw - edge * ART_PAN_SPEED * dt, -.85, .85)
+    this.setData({ viewPreset: '' })
+    this.updateCamera()
+    this.previewTrialArtAt(this.artDragLast)
+  },
+  onToggleArtMove() {
+    if (!this.data.ready || !this.data.environment) return
+    if (this.data.artMoving) this.commitTrialArt()
+    else wx.showToast({ title: '点一下墙上的画开始挪位置', icon: 'none' })
+  },
   onTouchStart(e) {
     if (!this.data.ready || !e.touches[0]) return
     if (e.touches.length > 1) {
@@ -242,6 +374,7 @@ Page({
     }
     if (this.pinchStart) return
     this.touchStart = this.touchLast = this.point(e.touches[0]); this.dragged = false
+    if (this.data.environment && !this.data.artMoving) this.beginTrialArtDrag(this.touchStart)
   },
   onTouchMove(e) {
     if (this.pinchStart) {
@@ -255,6 +388,13 @@ Page({
     if (!this.touchLast || !e.touches[0]) return
     const point = this.point(e.touches[0])
     if (Math.hypot(point.x - this.touchStart.x, point.y - this.touchStart.y) > TAP_SLOP) this.dragged = true
+    if (this.data.artMoving) {
+      // 挪位置模式：单指拖动是移动画，不转视角；边缘转向由 advanceTrialArtDrag 负责
+      this.artDragLast = point
+      if (this.dragged) this.previewTrialArtAt(point)
+      this.touchLast = point
+      return
+    }
     if (this.dragged) {
       this.yaw -= (point.x - this.touchLast.x) * .008
       if (this.data.environment) this.yaw = THREE.MathUtils.clamp(this.yaw, -.85, .85)
@@ -271,6 +411,14 @@ Page({
       return
     }
     if (!this.touchLast) return
+    if (this.data.artMoving) {
+      this.artDragLast = null
+      if (e.type === 'touchcancel') this.cancelTrialArtDrag()
+      else if (!this.dragged) this.commitTrialArt()
+      // 拖动中松手：保持挪位置模式，方便继续拖或用放大/缩小找位置
+      this.touchStart = this.touchLast = null
+      return
+    }
     if (!this.data.environment && !this.dragged && e.type !== 'touchcancel') {
       this.scene.updateMatrixWorld(true)
       this.raycaster.setFromCamera(new THREE.Vector2(this.touchLast.x / this.width * 2 - 1, 1 - this.touchLast.y / this.height * 2), this.camera)
@@ -319,11 +467,15 @@ Page({
     this.setData({ error: '', renderPaused: false })
     this.onResetView()
   },
-  onHide() { this.touchStart = this.touchLast = this.pinchStart = null; this._hidden = true; if (this.stopLoop) this.stopLoop(); this.stopLoop = null },
+  onHide() { this.touchStart = this.touchLast = this.pinchStart = null; this.artDragLast = null; this._hidden = true; if (this.stopLoop) this.stopLoop(); this.stopLoop = null },
   onUnload() {
     this._disposed = true; this.onHide()
     clearTimeout(this.resizeTimer)
     disposeWallTexture(this)
+    if (this.sunPatch) { this.sunPatch.dispose(); this.sunPatch = null }
+    if (this.wallGlow) { this.wallGlow.dispose(); this.wallGlow = null }
+    if (this.envMap) { this.envMap.dispose(); this.envMap = null }
+    if (this.plantDecor) { this.plantDecor.dispose(); this.plantDecor = null }
     const disposed = this.scene ? disposeScene(this.scene, true) : new Set()
     for (const texture of [this.fruitAtlas, ...Object.values(this.decorTextures || {})]) if (texture && !disposed.has(texture)) texture.dispose()
     if (this.kitchenAssets) { this.kitchenAssets.dispose(); this.kitchenAssets = null }

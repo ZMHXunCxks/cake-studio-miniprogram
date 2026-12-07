@@ -3,10 +3,13 @@
 // same atlas as the plaster, so even small fruit, lace and grain stay registered.
 function paintedWall(T, face, span, height) {
   const positions = [], uvs = [], colors = [], indices = []
-  const ox = face % 2 * 768, oy = Math.floor(face / 2) * 512
+  const ox = face % 2 * 1024, oldOx = face % 2 * 768, oy = Math.floor(face / 2) * 512
+  const SX = 1024 / 768
   function vertex(x, y, depth, shade = 1, tx = x, ty = y) {
-    positions.push(((x - ox) / 768 - .5) * span, (.5 - (y - oy) / 512) * height, depth)
-    uvs.push(Math.max(ox + .5, Math.min(ox + 767.5, tx)) / 1536,
+    x = ox + (x - oldOx) * SX
+    tx = ox + (tx - oldOx) * SX
+    positions.push(((x - ox) / 1024 - .5) * span, (.5 - (y - oy) / 512) * height, depth)
+    uvs.push(Math.max(ox + .5, Math.min(ox + 1023.5, tx)) / 2048,
       1 - Math.max(oy + .5, Math.min(oy + 511.5, ty)) / 1024)
     colors.push(shade, shade, shade)
     return positions.length / 3 - 1
@@ -80,10 +83,10 @@ function paintedWall(T, face, span, height) {
     surface(rows,16,u=>[z+rise*Math.sin(Math.PI*u)],base)
   }
   function rail(y) {
-    surface([[y,ox,ox+768],[y+3,ox,ox+768],[y+8,ox,ox+768],[y+12,ox,ox+768],[y+16,ox,ox+768]],1,
+    surface([[y,oldOx,oldOx+768],[y+3,oldOx,oldOx+768],[y+8,oldOx,oldOx+768],[y+12,oldOx,oldOx+768],[y+16,oldOx,oldOx+768]],1,
       (_,r)=>[[.002,.014,.022,.017,.004][r]])
   }
-  surface([[oy,ox,ox+768],[oy+512,ox,ox+768]],1,()=>[0],null)
+  surface([[oy,oldOx,oldOx+768],[oy+512,oldOx,oldOx+768]],1,()=>[0],null)
   rail(face<2?357:869)
   rail(face<2?484:996)
   if (face===0) {
@@ -143,58 +146,10 @@ function paintedWall(T, face, span, height) {
       })
     }
   } else if (face===2) {
-    plank(40,576,261,585,.049)
-    for(const x of [40,260]) oval(x,580,10,12,.068)
-    for(const [cx,half,end] of [[79,48,759],[151,44,762],[223,42,755]]) {
-      rounded([[586,cx-3,cx+3],[613,cx-7,cx+6],[631,cx-8,cx+7],[658,cx-18,cx+16],
-        [690,cx-half*.8,cx+half*.85],[711,cx-half,cx+half],[731,cx-half*.6,cx+half*.72],[end,cx-4,cx+3]],.016,.048)
-      oval(cx,623,17,7,.073)
-    }
-    oval(339,673,54,74,.047); oval(339,672,45,63,.050,.039)
-    for (const [l,t,r,b] of [[401,552,487,655],[404,670,503,782]]) {
-      plank(l+4,t+4,r-4,b-4,.022)
-      plank(l,t,r,t+7,.044); plank(l,b-7,r,b,.044)
-      plank(l,t+7,l+7,b-7,.043); plank(r-7,t+7,r,b-7,.043)
-    }
-    plank(535,594,729,601,.049)
-    for(const x of [535,730]) oval(x,598,10,12,.071)
-    for(const [x,bottom] of [[555,677],[594,674],[632,704],[664,703],[706,653]]) {
-      oval(x,608,4,13,.057)
-      rounded([[617,x-3,x+3],[627,x-5,x+5],[bottom,x-3,x+3]],.040,.020)
-    }
-    oval(555,716,19,38,.058); oval(595,699,26,27,.089)
-    oval(633,721,14,15,.064); plank(650,711,679,749,.054)
-    oval(706,688,34,37,.091)
+    // 右墙贴图已重做（纯墙 + 3 盆香草），旧的 3D 浮雕坐标已失效，
+    // 保留平面采样，避免残留的凸起在墙脚形成奇怪的棱线。
   } else {
-    // Door panel, glazing bars, lip, hinges and round brass knob occupy
-    // independent depths; the flower garden stays behind the glazing.
-    plank(944,545,1204,1023,.019)
-    plank(945,551,969,1023,.055); plank(1178,551,1203,1023,.055)
-    plank(936,526,1213,538,.076); plank(940,538,1208,554,.059)
-    plank(971,556,1177,586,.034); plank(971,584,997,1022,.036)
-    plank(1153,584,1177,1022,.037); plank(995,773,1155,826,.036)
-    for(const x of [1047,1102]) plank(x-3,588,x+3,773,.033)
-    plank(997,673,1153,679,.034)
-    for(const [l,r] of [[998,1060],[1087,1152]]) {
-      plank(l,827,r,836,.036); plank(l,953,r,966,.034)
-      plank(l,836,l+8,953,.035); plank(r-8,836,r,953,.035)
-    }
-    for(const y of [601,775,941]) plank(968,y,974,y+34,.058)
-    oval(1160,800,12,13,.073,.035); oval(1161,798,9,10,.104,.065)
-    plank(1258,585,1488,619,.058)
-    for(const x of [1297,1333,1371,1411,1453]) oval(x,600,4,7,.083,.052)
-    for(const [cx,half,hem] of [[1296,41,852],[1370,44,854],[1452,46,853]]) {
-      for (const sign of [-1,1]) {
-        const at=n=>cx+sign*n
-        surface([[600,at(2)-1.5,at(2)+1.5],[624,at(6)-2,at(6)+2],
-          [665,at(14)-2.1,at(14)+2.1]],2,()=>[.066])
-      }
-      surface([[661,cx-15,cx+15],[682,cx-21,cx+19],[715,cx-27,cx+23],
-        [731,cx-26,cx+25],[761,cx-31,cx+29],[810,cx-half+4,cx+half-4],[hem,cx-half,cx+half]],
-        36,(u,row)=>{const wave=Math.cos(u*Math.PI*8+row*.16)
-          return [.036+.019*Math.sin(u*Math.PI)+.012*wave+(row===3?.009:0),row===6?3.1*Math.sin(u*Math.PI*3)+1.5*wave:0]})
-    }
-    oval(1451,735,17,8,.084)
+    // 前墙贴图已重做（玻璃门 + 麻布袋），同理不再叠加旧浮雕。
   }
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))

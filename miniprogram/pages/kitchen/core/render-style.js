@@ -3,17 +3,29 @@ const T = require('../libs/three.js')
 function configureRenderer(renderer) {
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 0.98
+  renderer.toneMappingExposure = 1.06
   renderer.shadowMap.enabled = false
 }
 
 function lightKitchen(scene) {
-  scene.add(new T.HemisphereLight(0xfff4df, 0x694832, 1.05))
-  const key = new T.DirectionalLight(0xffe6c5, 2.05)
+  // 环境光压一档，让主光形成明暗层次；地面反射色偏暖，避免物体底部发灰。
+  scene.add(new T.HemisphereLight(0xfff4df, 0x6b4630, 0.88))
+  // 主光：左上方窗光（暖）
+  const key = new T.DirectionalLight(0xffe6c5, 2.15)
   key.name = 'window-key-light'
   key.position.set(-2.2, 2.30, .4)
   key.target.position.set(0, .82, -.13)
   scene.add(key, key.target)
+  // 补光：右前方偏冷，压住橙色墙面带来的整体偏暖
+  const fill = new T.DirectionalLight(0xd9e6ff, 0.42)
+  fill.name = 'fill-light'
+  fill.position.set(2.6, 1.55, 1.9)
+  scene.add(fill)
+  // 轮廓光：后上方，把台面物件从背景里拉出来
+  const rim = new T.DirectionalLight(0xffd9a8, 0.32)
+  rim.name = 'rim-light'
+  rim.position.set(.8, 2.45, -2.3)
+  scene.add(rim)
 }
 
 // Two batched receivers, no shadow render passes. Contact follows production nodes.
@@ -48,7 +60,7 @@ function contactShadows(ctx) {
       let visible=true;for(let p=node;p;p=p.parent)if(!p.visible)visible=false
       let y=.903,alt=point.y-.9
       if(receiver==='scale'){y=.9324;alt=point.y-.932}
-      if(receiver==='shelf'&&point.z<-.95){y=1.372;alt=point.y-1.37}
+      if(receiver==='shelf'&&point.z<-.95){y=1.932;alt=point.y-1.93}
       if(receiver==='slice'&&node.parent!==ctx.scene)visible=false
       if(receiver==='counter'&&node===ctx.turntable&&!ctx.cake.visible)visible=false
       if(Math.abs(point.x)>1.19||point.z>.59)visible=false
@@ -62,8 +74,8 @@ function contactShadows(ctx) {
   }
   // A single broad stationary floor contact under the table.
   const floor=new T.Mesh(new T.PlaneGeometry(2.52,1.36),material.clone())
-  floor.material.vertexColors=false;floor.material.opacity=.25;floor.name='table-floor-contact';floor.rotation.x=-Math.PI/2;floor.position.set(0,.004,0);ctx.scene.add(floor)
-  fridgeShadow=new T.Mesh(new T.PlaneGeometry(.70,.64),floor.material);fridgeShadow.name='fridge-floor-contact';fridgeShadow.rotation.x=-Math.PI/2;fridgeShadow.position.set(-1.54,.004,-.58);ctx.scene.add(fridgeShadow)
+  floor.material.vertexColors=false;floor.material.opacity=.25;floor.name='table-floor-contact';floor.rotation.x=-Math.PI/2;floor.position.set(0,.004,-0.08);ctx.scene.add(floor)
+  fridgeShadow=new T.Mesh(new T.PlaneGeometry(.70,.64),floor.material);fridgeShadow.name='fridge-floor-contact';fridgeShadow.rotation.x=-Math.PI/2;fridgeShadow.position.set(2.335,.004,-1.243);ctx.scene.add(fridgeShadow)
   return {update}
 }
 module.exports={configureRenderer,lightKitchen,contactShadows}

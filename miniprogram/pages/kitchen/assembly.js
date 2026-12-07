@@ -6,6 +6,8 @@ const { toNDC } = require('./core/touch-map.js')
 const { createFruitModel } = require('./core/fruit-models.js')
 const { disposeScene } = require('./core/dispose-scene.js')
 const { setBagPressure } = require('./core/bag-pressure.js')
+const { liftBagAboveSurface } = require('./core/bag-clearance.js')
+const { updateCutTrace, hideCutTrace } = require('./core/cut-trace.js')
 
 const PIPE_PHASES = ['fill1Pipe', 'fill2Pipe', 'coatPipe']
 const SPREAD_PHASES = ['fill1Spread', 'fill2Spread', 'coatSpread']
@@ -125,7 +127,7 @@ module.exports = {
 
   // ---------- 切片 ----------
   async onSliceTap() {
-    if (this.data.transitionTitle || this.data.phase !== 'slice' || this.data.cutting) return
+    if (this.data.phase !== 'slice' || this.data.cutting) return
     this.setData({cutting:true, tip:'锯齿刀沿夹层横切，退刀后移片'})
     const revision = this.workRevision
     const request = this._cutRequest = (this._cutRequest || 0) + 1
@@ -158,6 +160,7 @@ module.exports = {
       this.slices[2].visible = true
     }
     this.cutMotion = null
+    hideCutTrace(this.cutTrace)
     if(this.serrated){this.serrated.position.copy(this.serratedHome);this.serrated.rotation.copy(this.serratedHomeRot)}
     if(this.spatula){this.spatula.position.copy(this.spatulaHome);this.spatula.rotation.copy(this.spatulaHomeRot);this.spatula.scale.set(1,1,1)}
     if(this.cutCrumbs)this.cutCrumbs.visible=false
@@ -171,12 +174,19 @@ module.exports = {
     const entry = new THREE.Vector3(-.17,a.cutY,.174)
     const exit = new THREE.Vector3(.17,a.cutY,.174)
     const slice = this.slices[a.index]
-    if(ms>=2050 && !a.revealed){
+    // R8：切完（2050ms）只保留完整切痕，不换显隐——那时下层截面会提前暴露。
+    // 移片开始（2400ms）才切换，并让上层随移开动作逐步露出下层。
+    if(ms>=2050 && !a.traceDone){
+      a.traceDone=true
+      if(ms<2400) updateCutTrace(this, a, exit.x, 1, true)
+    }
+    if(ms>=2400 && !a.revealed){
       a.revealed=true
       this.sponge.visible=false
       this.remainder.visible=a.index===2
       slice.visible=true
       if(a.index===1){this.slices[0].visible=true;this.slices[1].visible=true}
+      a.revealAt = now
     }
     if(ms<400){
       const u=ease(ms/400);knife.position.lerpVectors(this.serratedHome,entry,u);knife.position.y+=.025*Math.sin(Math.PI*u);knife.rotation.y=this.serratedHomeRot.y*(1-u)
@@ -184,6 +194,7 @@ module.exports = {
       const u=ease((ms-400)/250);knife.position.copy(entry);knife.position.x-=.008*(1-u);knife.position.y+=.0025*(1-u);knife.rotation.y=0
     }else if(ms<2050){
       const u=(ms-650)/1400;knife.position.lerpVectors(entry,exit,ease(u));knife.position.z+=.018*Math.sin(Math.PI*10*u);knife.rotation.y=0
+      updateCutTrace(this, a, knife.position.x, ease(u))
       slice.position.y=a.originLocal.y+.0014*Math.sin(Math.PI*u)
       slice.rotation.z=.0025*Math.sin(Math.PI*10*u)
       if(this.cutCrumbs){
@@ -199,10 +210,15 @@ module.exports = {
       slice.position.copy(a.originLocal);slice.rotation.z=0
       const u=ease((ms-2050)/350);knife.position.lerpVectors(exit,new THREE.Vector3(.23,a.cutY,.51),u);knife.rotation.y=0
     }else{
+      hideCutTrace(this.cutTrace)
       if(!a.from){this.scene.attach(slice);a.from=slice.position.clone()}
       const park = new THREE.Vector3(a.index===2?.34:-.34,COUNTER_TOP+this.SLICE_H/2+.001,.30)
       const u=ease((ms-2400)/800)
       slice.position.lerpVectors(a.from,park,u);slice.position.y+=.034*Math.sin(Math.PI*u)
+      // R8：下层截面随上层移开逐步受光。刚露出时压暗（上层还挡着光），
+      // 随移开距离线性提亮到原色。用材质颜色插值实现，不开实时阴影。
+      const lit = Math.min(1, u * 1.35)
+      this.applyRevealShade(a.index, lit)
       slice.rotation.z=ms<3200?.012*Math.sin(Math.PI*u):.0015*Math.sin((ms-3200)/200*Math.PI*2)*(1-ease((ms-3200)/200))
       knife.position.lerpVectors(new THREE.Vector3(.23,a.cutY,.51),this.serratedHome,ease((ms-2400)/550));knife.rotation.y=this.serratedHomeRot.y*ease((ms-2400)/550)
       this.spatula.visible=true;this.spatula.rotation.set(0,0,0);this.spatula.scale.set(1.35,1,1.5)
@@ -213,11 +229,42 @@ module.exports = {
     if(ms<3400)return
     slice.rotation.z=0
     this.cutMotion=null
+    this.applyRevealShade(a.index, 1)
     knife.position.copy(this.serratedHome);knife.rotation.copy(this.serratedHomeRot)
     this.spatula.position.copy(this.spatulaHome);this.spatula.rotation.copy(this.spatulaHomeRot);this.spatula.scale.set(1,1,1)
     const done=a.index===1,phase=done?'fill1Pipe':'slice'
     this.advancePhase({cutting:false,sliceCount:this.data.sliceCount+1,phase,stages:this.buildStagesFor(phase),tip:done?'选择本层奶油，在胚面上拖动裱花袋':'第一片已放稳，可以切第二刀'})
     if(done)this.beginPipeStage(phase)
+  },
+
+  // R8：下层截面的受光过渡。lit=0 时压暗（上层还挡着光），lit=1 恢复原色。
+  // 只改材质颜色，不开实时阴影、不新增灯光，draw call 不变。
+  // 注意：切片/余料用的是「侧面 + 切面」材质数组（kitchen-assets 里赋的），
+  // 早期版本按单个材质取 .color，切第一刀移片时就抛 TypeError、把渲染循环打断，
+  // 表现为「画面暂停」。这里只压暗切面材质，并先克隆出本层专用副本，
+  // 避免把正在移开的上层切面一起压暗。
+  applyRevealShade(index, lit) {
+    const target = index === 1 ? this.slices[0] : this.remainder
+    if (!target || !target.material) return
+    if (!target.userData.revealMats) {
+      const list = Array.isArray(target.material) ? target.material : [target.material]
+      const owned = list.map((material, i) => {
+        // 下标 0 是外皮（与其他切片共享），不参与压暗；其余是切面
+        if (!material || !material.color || (Array.isArray(target.material) && i === 0)) return material
+        const copy = material.clone()
+        copy.userData = Object.assign({}, material.userData || {})
+        copy.userData.baseColor = material.color.clone()
+        return copy
+      })
+      target.userData.revealMats = owned.filter(material => material && material.userData && material.userData.baseColor)
+      target.material = Array.isArray(target.material) ? owned : owned[0]
+    }
+    const SHADE = .62
+    const k = SHADE + (1 - SHADE) * lit
+    for (const material of target.userData.revealMats) {
+      const base = material.userData.baseColor
+      material.color.setRGB(base.r * k, base.g * k, base.b * k)
+    }
   },
 
   // ---------- 阶段目标 ----------
@@ -258,6 +305,24 @@ module.exports = {
     this.covered = {}
     this._lastSpreadUi = 0
     this.setData({ spreadProgress: 0, appliedCream:'', reworking:false, materialNote:'', viewMode: false })
+    if (phase === 'fill1Pipe' || phase === 'fill2Pipe') this.parkAssemblyBag()
+  },
+
+  parkAssemblyBag() {
+    this.resetRosetteMotion(true)
+    this.bag.quaternion.setFromUnitVectors(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0))
+    this.assemblyBagOffset = new THREE.Box3().setFromObject(this.bag).getCenter(new THREE.Vector3()).sub(this.bag.position)
+    this.positionAssemblyBag()
+  },
+
+  positionAssemblyBag() {
+    // 只移动工具：随近景和画布变化保持在右上手边，不占蛋糕中心。
+    const center = this.currentTargets().find(target => target.kind === 'disc').ridge.getWorldPosition(new THREE.Vector3())
+    center.y += .1
+    center.project(this.camera)
+    center.set(.55, .35, center.z).unproject(this.camera)
+    this.bag.position.copy(center.sub(this.assemblyBagOffset))
+    this.bag.visible = true
   },
 
   assemblyHit(t) {
@@ -400,13 +465,17 @@ module.exports = {
     const rhythm = .52 + .48 * Math.sin((now - stroke.start) / 520 * Math.PI * 2)
     setBagPressure(this.bag, Math.max(.15, rhythm) * (1 - release))
     this.bag.position.copy(stroke.point).addScaledVector(stroke.normal, .017 + release * .08)
+    // N5 净空保险：袋身任何部分都不得进入奶油面（正常姿态下不会触发）
+    liftBagAboveSurface(this.bag, stroke.point, stroke.normal)
     if (release === 1) {
       this.creamStroke = null
-      this.bag.visible = false
+      if (this.data.phase === 'fill1Pipe' || this.data.phase === 'fill2Pipe') this.parkAssemblyBag()
+      else this.bag.visible = false
     }
   },
 
   advanceLayers(now) {
+    if (this.assemblyBagOffset && !this.creamStroke && (this.data.phase === 'fill1Pipe' || this.data.phase === 'fill2Pipe')) this.positionAssemblyBag()
     for (let i = this.sliceAnims.length - 1; i >= 0; i--) {
       const animation = this.sliceAnims[i]
       const progress = Math.min(1, Math.max(0, (now - animation.start) / 540))
@@ -489,7 +558,9 @@ module.exports = {
       fruitCount: 0, materialNote:'',
       tip: '本层要求：' + normalizeOrder(this.data.order).fillingText
     })
-    if (!normalizeOrder(this.data.order).fillings.length) this.onNextLayer()
+    // 本层没有夹心要求时直接盖下一层。阶段切换现在要播过渡卡片，
+    // 必须等卡片播完、新阶段生效后再调，否则会被 onNextLayer 的阶段守卫拦掉。
+    if (!normalizeOrder(this.data.order).fillings.length) this.afterTransition(() => this.onNextLayer())
   },
 
   onSelectFruit(e) {
@@ -504,9 +575,15 @@ module.exports = {
     const group = this.fillings[index].fruits
     const local = group.worldToLocal(hit.point.clone())
     if (Math.sqrt(local.x * local.x + local.z * local.z) > 0.14) return
-    if (group.children.some(child => Math.hypot(child.position.x-local.x,child.position.z-local.z)<.023)) return
+    // 果酱是摊状、要能叠成一片，间距阈值放宽到 .008；其他材料维持 .023
+    const gap = this.data.fruitType === 'jam' ? .008 : .023
+    if (group.children.some(child => Math.hypot(child.position.x-local.x,child.position.z-local.z)<gap)) return
     const fruit = this.createFruitModel(this.data.fruitType)
     fruit.userData.type = this.data.fruitType
+    // A hidden ridge hit is below the finished cream and can bury the small cookie crumbs.
+    if (this.data.fruitType === 'cookie' && target?.ridge === hit.object && !target.ridge.visible && target.smooth.visible) {
+      local.y += target.smooth.position.y - target.ridge.position.y
+    }
     fruit.position.set(local.x, local.y - .0012, local.z)
     group.add(fruit)
     this.dropFruit(fruit)
@@ -561,28 +638,64 @@ module.exports = {
     })
     const a = this.rework
     if (!a) return
-    const u = Math.min(1,(now-a.start)/650)
+    // R9：刮除 650ms，播完后接 420ms 工具渐变归位。原先在 u===1 那一帧直接 copy 回原位，
+    // 抹刀与裱花袋瞬移，视觉上就是「闪一下」。
+    // 归位距离约 0.47m，240ms 在模拟器帧率下只够 1–2 帧、单帧位移仍达 0.47m，
+    // 所以放宽到 420ms（约 10 帧，单帧位移降到 0.05m 左右），才真正看得出是滑回去。
+    const SCRAPE_MS = 650, RETURN_MS = 420
+    const u = Math.min(1,(now-a.start)/SCRAPE_MS)
     if (a.kind==='cream') {
-      const current = Math.ceil(u*256)
-      for (const key of Object.keys(this.asmMasks)) {
-        const m = this.asmMasks[key]
-        m.ctx.fillStyle = '#000'
-        m.ctx.fillRect(a.column*m.w/256,0,(current-a.column)*m.w/256,m.h)
-        m.tex.needsUpdate = true
+      if (u < 1) {
+        const current = Math.ceil(u*256)
+        for (const key of Object.keys(this.asmMasks)) {
+          const m = this.asmMasks[key]
+          m.ctx.fillStyle = '#000'
+          m.ctx.fillRect(a.column*m.w/256,0,(current-a.column)*m.w/256,m.h)
+          m.tex.needsUpdate = true
+        }
+        a.column = current
+        const target = this.currentTargets().find(t=>t.kind==='disc').ridge
+        target.getWorldPosition(this.spatula.position)
+        this.spatula.position.x += .15-.30*u
+        this.spatula.position.y += .007
+        this.spatula.rotation.set(0,-.7,0)
+        return
       }
-      a.column = current
-      const target = this.currentTargets().find(t=>t.kind==='disc').ridge
-      target.getWorldPosition(this.spatula.position)
-      this.spatula.position.x += .15-.30*u
-      this.spatula.position.y += .007
-      this.spatula.rotation.set(0,-.7,0)
-      if (u===1) {
+      // 归位阶段：从刮除终点缓动回原位，不再瞬移。
+      // 起点必须在**进入归位的第一帧**记录：原先在 u<1 的最后一帧就记 scrapeEnd，
+      // 而那一帧 u 已接近 1、下一帧立刻进归位，实测 240ms 的归位窗口被压缩到 1–2 帧，
+      // 抹刀单帧位移 0.47m（等于整段位移），视觉上仍然是瞬移。
+      if (!a.scrapeEnd) {
+        a.scrapeEnd = now
+        a.spatulaFrom = this.spatula.position.clone()
+        a.spatulaRotFrom = this.spatula.rotation.clone()
+        a.bagFrom = this.bag.position.clone()
+        a.bagRotFrom = this.bag.rotation.clone()
+      }
+      const r = Math.min(1,(now-a.scrapeEnd)/RETURN_MS)
+      const ease = r*r*(3-2*r)
+      if (a.spatulaFrom) {
+        this.spatula.position.lerpVectors(a.spatulaFrom, this.spatulaHome, ease)
+        this.spatula.rotation.set(
+          a.spatulaRotFrom.x+(this.spatulaHomeRot.x-a.spatulaRotFrom.x)*ease,
+          a.spatulaRotFrom.y+(this.spatulaHomeRot.y-a.spatulaRotFrom.y)*ease,
+          a.spatulaRotFrom.z+(this.spatulaHomeRot.z-a.spatulaRotFrom.z)*ease)
+        this.bag.position.lerpVectors(a.bagFrom, this.bagHome, ease)
+        this.bag.rotation.set(
+          a.bagRotFrom.x+(this.bagHomeRot.x-a.bagRotFrom.x)*ease,
+          a.bagRotFrom.y+(this.bagHomeRot.y-a.bagRotFrom.y)*ease,
+          a.bagRotFrom.z+(this.bagHomeRot.z-a.bagRotFrom.z)*ease)
+      }
+      if (r >= 1) {
         this.spatula.position.copy(this.spatulaHome)
         this.spatula.rotation.copy(this.spatulaHomeRot)
         this.bag.position.copy(this.bagHome)
         this.bag.rotation.copy(this.bagHomeRot)
+        this.rework = null
+        this.setData({reworking:false})
         this.beginPipeStage(this.data.phase)
       }
+      return
     } else {
       a.items.forEach(mesh => {
         mesh.position.y = mesh.userData.restY + .065*u
@@ -605,12 +718,17 @@ module.exports = {
   fitLayer(sliceIndex, filled) {
     const slice = this.slices[sliceIndex]
     const pos = slice.geometry.attributes.position
+    // R10：盖层压平时下层底面下沉 FIT_LIFT，原本会吃掉下层的小料约 14mm。
+    // 这里把同一层的小料组与接缝一起上抬补偿，保证小料完整露出。
+    const FIT_LIFT = .014
     for (let i=0; i<pos.count; i++) {
-      if (pos.getY(i)<0) pos.setY(i,-this.SLICE_H/2+(filled ? .014 : 0))
+      if (pos.getY(i)<0) pos.setY(i,-this.SLICE_H/2+(filled ? FIT_LIFT : 0))
     }
     pos.needsUpdate = true
     slice.geometry.computeBoundingSphere()
-    this.fillings[sliceIndex-1].seam.visible = filled
+    const filling = this.fillings[sliceIndex-1]
+    filling.seam.visible = filled
+    if (filling.fruits) filling.fruits.position.y = this.SLICE_H / 2 + 0.006 + (filled ? FIT_LIFT : 0)
   },
 
   onNextLayer() {

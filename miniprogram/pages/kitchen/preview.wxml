@@ -2,7 +2,15 @@
   <view class="preview-head"><view class="title">{{environment ? '厨房试摆' : '蛋糕试摆'}}</view><view class="caption">试摆免费，退出后照常做原来那一单。</view></view>
   <view class="preview-viewport"><canvas type="webgl" id="preview-canvas" class="preview-canvas" hidden="{{error || renderPaused}}" style="width:{{canvasWidth}};height:{{canvasHeight}}" bindtouchstart="onTouchStart" catchtouchmove="onTouchMove" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd"></canvas></view>
   <canvas type="2d" id="tex-wall" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-floor" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-fruit" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-wood" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-kraft" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-milk" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-plant" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-flour" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-oil" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-eggs" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-cat-photo-1" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-cat-photo-2" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-cat-photo-3" class="tex-canvas"></canvas>
@@ -10,14 +18,16 @@
   <canvas type="2d" id="tex-art-close" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-art-lounge" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-plaque" class="tex-canvas"></canvas>
-  <view class="preview-tools"><view class="preview-reset" bindtap="onResetView">复位视角</view><view wx:if="{{environment}}" class="preview-toggle" bindtap="onToggleArt">{{placed ? '撤下对比' : '摆上看看'}}</view><block wx:else><view class="preview-undo" bindtap="onUndo">撤销</view><view class="preview-clear" bindtap="onClear">清空 {{count}} 件</view></block></view>
+  <view class="preview-tools"><view class="preview-reset" bindtap="onResetView">复位视角</view><view wx:if="{{environment}}" class="preview-toggle" bindtap="onToggleArt">{{placed ? '撤下对比' : '摆上看看'}}</view><view wx:if="{{environment}}" class="preview-toggle {{artMoving ? 'active' : ''}}" bindtap="onToggleArtMove">{{artMoving ? '完成挪动' : '挪动挂画'}}</view><block wx:else><view class="preview-undo" bindtap="onUndo">撤销</view><view class="preview-clear" bindtap="onClear">清空 {{count}} 件</view></block></view>
   <view class="preview-tools preview-views">
     <view class="{{viewPreset === 'front' ? 'active' : ''}}" data-view="front" bindtap="onPresetView">正面</view>
     <view class="{{viewPreset === 'left' ? 'active' : ''}}" data-view="left" bindtap="onPresetView">左侧</view>
     <view class="{{viewPreset === 'right' ? 'active' : ''}}" data-view="right" bindtap="onPresetView">右侧</view>
     <view class="{{viewPreset === (environment ? 'wide' : 'top') ? 'active' : ''}}" data-view="{{environment ? 'wide' : 'top'}}" bindtap="onPresetView">{{environment ? '全景' : '顶面'}}</view>
+    <view wx:if="{{environment}}" class="{{viewPreset === 'room' ? 'active' : ''}}" data-view="room" bindtap="onPresetView">全屋</view>
     <view data-zoom="in" bindtap="onZoom">放大</view><view data-zoom="out" bindtap="onZoom">缩小</view>
   </view>
+  <view wx:if="{{artMoving}}" class="preview-moving-tip">拖动画框换位置 · 靠近左右边缘自动转向 · 可用放大/缩小找位置 · 点一下画框确认</view>
   <view class="preview-controls">
     <view class="product-detail"><image src="{{selected.image}}" mode="aspectFit" bindtap="onPhoto"></image><view><view class="product-name">{{selected.name}} <text>{{selected.price}} 金币</text></view><view class="caption">{{selected.desc}}</view></view></view>
     <view class="caption">{{environment ? '单指拖动换角度，双指缩放；点商品可换一件。' : '点蛋糕放材料，单指拖动换角度，双指缩放。'}}</view>

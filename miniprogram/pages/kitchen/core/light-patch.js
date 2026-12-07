@@ -2,7 +2,7 @@ const THREE = require('../libs/three.js')
 
 // 桌面窗光斑：程序化生成的斜向窗格光，叠加在木纹上（Additive）。
 // 与 bakery-room 的 shader 光斑互补：这里保证屏幕固定视角下一定可见。
-function addSunPatch(scene, y) {
+function addSunPatch(scene, y, z) {
   const w = 256, h = 128
   const px = new Uint8Array(w * h * 4)
   for (let j = 0; j < h; j++) {
@@ -31,7 +31,7 @@ function addSunPatch(scene, y) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.36, 1.16), material)
   mesh.name = 'sun-patch'
   mesh.rotation.x = -Math.PI / 2
-  mesh.position.set(0, y, 0)
+  mesh.position.set(0, y, z || 0)
   mesh.renderOrder = 2
   scene.add(mesh)
   return {
@@ -58,7 +58,8 @@ function addWallGlow(scene, width, height, z) {
       const a = Math.max(0, 1 - d * 1.12)
       const k = (j * w + i) * 4
       px[k] = 255; px[k + 1] = 222; px[k + 2] = 178
-      px[k + 3] = Math.round(Math.pow(a, 1.55) * 82)
+      const edgeFade = THREE.MathUtils.smoothstep(u * width, 0, 0.35)
+      px[k + 3] = Math.round(Math.pow(a, 1.55) * 82 * edgeFade)
     }
   }
   const texture = new THREE.DataTexture(px, w, h, THREE.RGBAFormat)

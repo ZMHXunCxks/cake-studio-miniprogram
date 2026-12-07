@@ -112,19 +112,20 @@ function buildDrawerSet(woodTex) {
   const group = new THREE.Group()
   group.name = 'drawer-overlay'
 
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x6e2c0b, roughness: 0.62, metalness: 0, envMapIntensity: 0.30 })
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x4a1e0a, roughness: 0.66, metalness: 0, envMapIntensity: 0.28 })
   const innerMat = new THREE.MeshStandardMaterial({
-    color: 0x964317, map: woodTex || null, roughness: 0.58, metalness: 0, envMapIntensity: 0.25
+    color: 0xa8572a, map: woodTex || null, roughness: 0.55, metalness: 0, envMapIntensity: 0.25
   })
   const copper = new THREE.MeshStandardMaterial({ color: 0xb26a3a, roughness: 0.30, metalness: 0.85, envMapIntensity: 0.45 })
   const screwMat = new THREE.MeshStandardMaterial({ color: 0x8a4a24, roughness: 0.35, metalness: 0.8, envMapIntensity: 0.40 })
 
   for (const cx of [-0.72, 0, 0.72]) {
-    const frame = new THREE.Mesh(roundedPanel(0.676, 0.154, 0.014, 0.012, 0.0022), frameMat)
+    // 面板收窄到 0.62、间距 0.72，留出 10cm 缝隙，三格才看得出分界
+    const frame = new THREE.Mesh(roundedPanel(0.62, 0.150, 0.014, 0.012, 0.0022), frameMat)
     frame.position.set(cx, 0.734, 0.552)
     group.add(frame)
 
-    const inner = new THREE.Mesh(roundedPanel(0.646, 0.130, 0.010, 0.006, 0.0015), innerMat)
+    const inner = new THREE.Mesh(roundedPanel(0.586, 0.124, 0.010, 0.006, 0.0015), innerMat)
     inner.position.set(cx, 0.734, 0.556)
     group.add(inner)
 
@@ -153,7 +154,7 @@ function buildDrawerSet(woodTex) {
 // ---- 原料外壳：低模 + 贴图 + 盒式 UV ----
 
 function dataTex(sample) {
-  const s = 128
+  const s = 256
   const px = new Uint8Array(s * s * 4)
   for (let y = 0; y < s; y++) {
     for (let x = 0; x < s; x++) {
@@ -175,7 +176,8 @@ function dataTex(sample) {
 function kraftTex() {
   return dataTex((x, y, s) => {
     const u = x / (s - 1), v = y / (s - 1)
-    const fib = Math.sin(x * 1.7 + y * .9) * 2.4 + Math.sin(x * .31 - y * .7) * 1.6
+    const fib = Math.sin(x * 1.7 + y * .9) * 2.0 + Math.sin(x * .31 - y * .7) * 1.4
+      + Math.sin(x * 6.1 + y * 3.3) * .8 + Math.sin(x * 11.7 - y * 7.1) * .45
     let d = 0
     if (Math.abs(u - .06) < .012 || Math.abs(u - .94) < .012) d -= 13
     if (Math.abs(u - .5) < .010) d -= 9
@@ -190,13 +192,13 @@ function cartonTex() {
   return dataTex((x, y, s) => {
     const u = x / (s - 1), v = y / (s - 1)
     const fib = Math.sin(x * 2.1 + y * 1.3) * 1.6
-    const wave = Math.sin(u * Math.PI * 8) * .012
-    if (v > .13 + wave && v < .32 + wave) {
-      const b = 150 + fib
-      return [b, 176 + fib, 196 + fib]
+    // 盒身是奶油白，只在底部留一道很淡的印刷线，标签交给独立贴片
+    if (v > .86 && v < .885) {
+      const b = 214 + fib
+      return [b, b - 22, b - 44]
     }
-    const b = 242 + fib
-    return [b, b - 5, b - 18]
+    const b = 243 + fib
+    return [b, b - 4, b - 15]
   })
 }
 
@@ -235,85 +237,130 @@ function roundRectShape(w, h, r) {
   return s
 }
 
-// 纸袋：风琴折侧角 + 顶部两片折口 + 牛皮纸贴图
+// 纸袋（v3）：上窄下宽的锥形袋身（环形放样）+ 顶部折口 + 侧折痕
 function buildPaperBag() {
   const group = new THREE.Group()
   group.name = 'flour_shell'
   const tex = kraftTex()
   const mat = new THREE.MeshStandardMaterial({
-    name: 'kraft_paper', color: 0xffffff, map: tex,
-    roughness: .84, metalness: 0, envMapIntensity: .25
+    name: 'kraft_paper', color: 0xffffff, map: tex, bumpMap: tex, bumpScale: .0012,
+    roughness: .90, metalness: 0, envMapIntensity: .25
   })
-  const hw = .0387, hd = .0264
-  const s = new THREE.Shape()
-  s.moveTo(-.033, hd); s.lineTo(.033, hd)
-  s.quadraticCurveTo(hw, hd, hw, hd - .0033)
-  s.lineTo(hw, .0105); s.lineTo(.0322, 0); s.lineTo(hw, -.0105)
-  s.lineTo(hw, -(hd - .0033)); s.quadraticCurveTo(hw, -hd, .033, -hd)
-  s.lineTo(-.033, -hd); s.quadraticCurveTo(-hw, -hd, -hw, -(hd - .0033))
-  s.lineTo(-hw, -.0105); s.lineTo(-.0322, 0); s.lineTo(-hw, .0105)
-  s.lineTo(-hw, hd - .0033); s.quadraticCurveTo(-hw, hd, -.033, hd)
-  const geo = new THREE.ExtrudeGeometry(s, {
-    depth: .130, bevelEnabled: true, bevelThickness: .0012, bevelSize: .0012, bevelSegments: 2, steps: 1, curveSegments: 4
+  const foldMat = new THREE.MeshStandardMaterial({ color: 0xd8c29a, roughness: .92, metalness: 0 })
+  const creaseMat = new THREE.MeshStandardMaterial({ color: 0xb99a6e, roughness: .94, metalness: 0 })
+
+  const H = .126
+  // 四层截面：底部略收、腰部最鼓、顶部收窄，形成纸袋的真实轮廓
+  const rings = [
+    { y: 0,     hw: .0395, hd: .0265 },
+    { y: .010,  hw: .0405, hd: .0272 },
+    { y: .072,  hw: .0398, hd: .0268 },
+    { y: .108,  hw: .0355, hd: .0238 },
+    { y: H,     hw: .0320, hd: .0212 }
+  ]
+  const SEG = 28
+  const positions = [], uvs = [], indices = []
+  const ringPoint = (ring, i) => {
+    const a = (i / SEG) * Math.PI * 2
+    const c = Math.cos(a), s = Math.sin(a)
+    // 超椭圆：指数越小越接近圆角方形
+    const x = ring.hw * Math.sign(c) * Math.pow(Math.abs(c), .42)
+    const z = ring.hd * Math.sign(s) * Math.pow(Math.abs(s), .42)
+    return [x, ring.y, z]
+  }
+  rings.forEach((ring, r) => {
+    for (let i = 0; i <= SEG; i++) {
+      const [x, y, z] = ringPoint(ring, i)
+      positions.push(x, y, z)
+      uvs.push(i / SEG, y / H)
+    }
   })
-  geo.rotateX(-Math.PI / 2)
-  boxProjectUV(geo, .0774, .130, .0528)
+  const row = SEG + 1
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let i = 0; i < SEG; i++) {
+      const a = r * row + i, b = a + 1, c = a + row, d = c + 1
+      indices.push(a, c, b, b, c, d)
+    }
+  }
+  // 底盖
+  const baseIndex = positions.length / 3
+  positions.push(0, 0, 0); uvs.push(.5, 0)
+  for (let i = 0; i < SEG; i++) indices.push(baseIndex, i + 1, i)
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
   const body = new THREE.Mesh(geo, mat)
   body.name = 'paper_bag'
   group.add(body)
 
-  // 顶部两片折口
-  for (const [dy, ang] of [[.1265, .05], [.129, -.05]]) {
-    const flap = new THREE.Mesh(new THREE.BoxGeometry(.070, .0025, .046), mat)
-    flap.position.set(0, dy, 0)
-    flap.rotation.x = ang
+  // 顶部折口：整片向内折的封口 + 折边高光
+  const fold = new THREE.Mesh(new THREE.BoxGeometry(.0645, .0052, .0432), foldMat)
+  fold.position.set(0, H - .0016, 0)
+  fold.rotation.x = .035
+  group.add(fold)
+  for (const s2 of [-1, 1]) {
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(.057, .0022, .0185), mat)
+    flap.position.set(0, H + .0022, s2 * .0102)
+    flap.rotation.x = s2 * .22
     group.add(flap)
+  }
+
+  // 两侧竖向折痕：一条窄的暗色薄片，做出风琴折的阴影
+  for (const sx of [-1, 1]) {
+    const crease = new THREE.Mesh(new THREE.BoxGeometry(.0016, H * .78, .0042), creaseMat)
+    crease.position.set(sx * .0396, H * .44, 0)
+    group.add(crease)
   }
   return group
 }
 
-// 折顶奶盒：圆角方柱 + 山墙顶 + 屋脊封条 + 蓝盖
+// 折顶奶盒（v2）：方柱 + 山墙顶 + 屋脊封条 + 侧盖，标签单独贴在正面上
 function buildMilkCarton() {
   const group = new THREE.Group()
   group.name = 'milk_shell'
   const tex = cartonTex()
   const mat = new THREE.MeshStandardMaterial({
-    name: 'ivory_glaze', color: 0xffffff, map: tex,
-    roughness: .74, metalness: 0, envMapIntensity: .30
+    name: 'ivory_glaze', color: 0xffffff, map: tex, bumpMap: tex, bumpScale: .0008,
+    roughness: .76, metalness: 0, envMapIntensity: .32
   })
 
-  const bodyGeo = new THREE.ExtrudeGeometry(roundRectShape(.052, .052, .0035), {
-    depth: .080, bevelEnabled: true, bevelThickness: .0012, bevelSize: .0012, bevelSegments: 2, curveSegments: 4
+  const W = .050, D = .050, H = .088
+  const bodyGeo = new THREE.ExtrudeGeometry(roundRectShape(W, D, .004), {
+    depth: H, bevelEnabled: true, bevelThickness: .0014, bevelSize: .0014, bevelSegments: 2, curveSegments: 5
   })
   bodyGeo.rotateX(-Math.PI / 2)
-  boxProjectUV(bodyGeo, .052, .080, .052)
+  boxProjectUV(bodyGeo, W, H, D)
   const body = new THREE.Mesh(bodyGeo, mat)
   body.name = 'milk_body'
   group.add(body)
 
-  // 山墙顶
+  // 山墙顶：三角形棱柱，比盒身略窄，像纸盒折出来的斜屋顶
+  const gw = W * .99, gh = .022
   const gableShape = new THREE.Shape()
-  gableShape.moveTo(-.026, .080); gableShape.lineTo(.026, .080); gableShape.lineTo(0, .120); gableShape.lineTo(-.026, .080)
+  gableShape.moveTo(-gw / 2, 0); gableShape.lineTo(gw / 2, 0); gableShape.lineTo(0, gh); gableShape.lineTo(-gw / 2, 0)
   const gableGeo = new THREE.ExtrudeGeometry(gableShape, {
-    depth: .052, bevelEnabled: true, bevelThickness: .001, bevelSize: .001, bevelSegments: 1, steps: 1
+    depth: D * .98, bevelEnabled: true, bevelThickness: .0008, bevelSize: .0008, bevelSegments: 1, curveSegments: 3
   })
-  gableGeo.translate(0, 0, -.026)
+  gableGeo.translate(0, 0, -D * .49)
   const gable = new THREE.Mesh(gableGeo, mat)
+  gable.position.y = H
   group.add(gable)
 
-  // 屋脊封条
-  const seal = new THREE.Mesh(new THREE.BoxGeometry(.0025, .006, .050), mat)
-  seal.position.set(0, .122, 0)
+  // 屋脊封条：沿屋脊的一条薄片，比盒身略长
+  const seal = new THREE.Mesh(new THREE.BoxGeometry(.003, .0055, D * 1.02), mat)
+  seal.position.set(0, H + gh - .001, 0)
   group.add(seal)
 
-  // 蓝盖
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x2f6fb2, roughness: .42, metalness: 0, envMapIntensity: .35 })
+  // 侧盖：拧在斜屋顶正面
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x2f6fb2, roughness: .40, metalness: 0, envMapIntensity: .38 })
   const cap = new THREE.Group()
-  const capBody = new THREE.Mesh(new THREE.CylinderGeometry(.009, .009, .008, 16), capMat)
-  capBody.position.y = .124
-  const capRing = new THREE.Mesh(new THREE.TorusGeometry(.0095, .0012, 6, 16), capMat)
-  capRing.rotation.x = Math.PI / 2
-  capRing.position.y = .1205
+  const capBody = new THREE.Mesh(new THREE.CylinderGeometry(.0085, .0085, .007, 18), capMat)
+  capBody.rotation.x = Math.PI / 2
+  capBody.position.set(0, H + gh * .52, D * .40)
+  const capRing = new THREE.Mesh(new THREE.TorusGeometry(.009, .0012, 6, 18), capMat)
+  capRing.position.set(0, H + gh * .52, D * .455)
   cap.add(capBody, capRing)
   group.add(cap)
   group.userData.cap = cap
@@ -368,8 +415,8 @@ function buildEggTray() {
   group.name = 'egg_tray'
   const tex = kraftTex()
   const mat = new THREE.MeshStandardMaterial({
-    name: 'kraft_paper', color: 0xffffff, map: tex,
-    roughness: .86, metalness: 0, envMapIntensity: .20, side: THREE.DoubleSide
+    name: 'kraft_paper', color: 0xffffff, map: tex, bumpMap: tex, bumpScale: .0010,
+    roughness: .90, metalness: 0, envMapIntensity: .20, side: THREE.DoubleSide
   })
 
   const baseGeo = new THREE.ExtrudeGeometry(roundRectShape(.176, .057, .008), {

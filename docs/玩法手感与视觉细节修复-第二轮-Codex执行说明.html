@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>玩法手感与视觉细节修复 · Codex 执行说明（第二轮）</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+* { box-sizing: border-box; }
+body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.62; color: #2b1d16; margin: 0; }
+h1 { font-size: 20pt; margin: 0 0 4mm; color: #5a3320; border-bottom: 2.5px solid #c97c54; padding-bottom: 3mm; }
+h2 { font-size: 14pt; margin: 9mm 0 3mm; color: #5a3320; border-left: 5px solid #c97c54; padding-left: 3mm; page-break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 5mm 0 2mm; color: #7a4a2c; page-break-after: avoid; }
+h4 { font-size: 10.5pt; margin: 4mm 0 1.5mm; color: #8a5a3a; }
+p { margin: 2mm 0; }
+ul, ol { margin: 2mm 0; padding-left: 6mm; }
+li { margin: 1mm 0; }
+code { background: #f6ece0; padding: .5mm 1.5mm; border-radius: 2px; font-family: Consolas, monospace; font-size: 9.5pt; color: #7a3b1e; }
+pre { background: #f6ece0; border-left: 4px solid #c97c54; padding: 3mm; margin: 2.5mm 0; overflow-x: auto; font-family: Consolas, monospace; font-size: 9.2pt; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+table { border-collapse: collapse; width: 100%; margin: 3mm 0; font-size: 9.6pt; page-break-inside: avoid; }
+th, td { border: 1px solid #d9bfa6; padding: 1.8mm 2.2mm; text-align: left; vertical-align: top; }
+th { background: #f0dcc8; color: #5a3320; font-weight: 600; }
+tr:nth-child(even) td { background: #fbf5ee; }
+.meta { background: #fbf5ee; border: 1px solid #d9bfa6; border-radius: 4px; padding: 3mm 4mm; margin: 0 0 5mm; font-size: 9.8pt; }
+.meta div { margin: 1mm 0; }
+.box { border: 1px solid #c97c54; background: #fff8f0; border-radius: 4px; padding: 3mm 4mm; margin: 3mm 0; page-break-inside: avoid; }
+.box-title { font-weight: 600; color: #7a3b1e; margin-bottom: 1.5mm; }
+.warn { border-color: #b4432f; background: #fdf0ec; }
+.warn .box-title { color: #b4432f; }
+.ok { border-color: #5a8a5a; background: #f2f8f0; }
+.ok .box-title { color: #3f6b3f; }
+.tag { display: inline-block; padding: .3mm 2mm; border-radius: 3px; font-size: 8.8pt; font-weight: 600; margin-right: 1.5mm; }
+.t-stop { background: #f0d0c8; color: #8a2f1e; }
+.t-go { background: #d6e8d2; color: #35602f; }
+.t-ev { background: #f5e6c8; color: #7a5a1e; }
+.t-warn { background: #f7d9c8; color: #8a3b1e; }
+.t-new { background: #d8e4f0; color: #2f4f7a; }
+.kv { margin: 1.5mm 0; }
+.kv b { color: #5a3320; }
+.small { font-size: 9.2pt; color: #6b5446; }
+hr { border: none; border-top: 1px dashed #d9bfa6; margin: 6mm 0; }
+.pagebreak { page-break-before: always; }
+.toc a { text-decoration: none; color: #7a3b1e; }
+.toc li { margin: .8mm 0; }
+</style>
+</head>
+<body>
+
+<h1>玩法手感与视觉细节修复 · Codex 执行说明</h1>
+
+<div class="meta">
+<div><b>日期</b>：2026-12-07</div>
+<div><b>范围</b>：第二轮 14 项（R1–R14）。第一轮 N1–N13 已交付，本轮不重做。</div>
+<div><b>推进方式</b>：逐项交付制。每完成一项停下出报告 → WorkBuddy 侧独立审核（复跑脚本、看截图、核对仅本轮 diff）→ 通过后发「继续 Rx」。</div>
+<div><b>硬指标不变</b>：audit-final-look 13/13、verify-kitchen-regressions 40/40、厨房分包与主包各 &lt; 2048KB、默认全场景 draw call ≤ 100。</div>
+<div><b>本轮不做</b>：不 commit、不 push、不上传、不发布、不改存档键结构、不改 AppID。</div>
+</div>
+
+<div class="box warn">
+<div class="box-title">执行前必读：本轮的取证要求比第一轮更严</div>
+<p>第一轮出现过的三类问题，本轮必须从一开始就规避：</p>
+<ol>
+<li><b>自动验证通过但画面是错的</b>。第一轮 N6 弹窗被原生 canvas 遮挡、专项 12 项全绿，是看图才发现的。<b>本轮每一项都必须有实际画面截图作为验收证据</b>，不能只靠对象显隐或计数断言。</li>
+<li><b>取证脚本污染存档</b>。第一轮有探针未备份即进厨房页，把用户存档从 Lv.5/4472 金币覆盖成 Lv.2/795 金币。<b>任何会进入厨房页并可能推进断点的脚本，必须先备份当次真实存档，finally 恢复并逐项核对。</b>只读探针也要先备份。</li>
+<li><b>用 git diff 判断本轮改动</b>。分支 <code>visual-reproduction-v21</code> 有大量未提交改动，<code>git diff</code> 会把历史改动一起算进来（本轮已因此误判过一次）。<b>每项必须存基线哈希，并输出「仅本轮改动」的 diff</b>，格式参照 <code>build/n1-20261206/review-assembly.diff</code>。</li>
+</ol>
+</div>
+
+<h2 class="toc">目录</h2>
+<ol class="toc">
+<li>执行边界与不动清单</li>
+<li>阅读与执行协议</li>
+<li>14 项现状表（已核实的代码位置）</li>
+<li>范围表</li>
+<li>取证纪律</li>
+<li>逐项施工要求（R1–R14）</li>
+<li>行业硬指标</li>
+<li>体积评估</li>
+<li>回报格式</li>
+<li>附录 A：R14 奶龙玩偶建模规格</li>
+<li>附录 B：R13 按钮与 R1 读数的 UI 规范</li>
+<li>附录 C：给 Codex 的首条指令</li>
+</ol>
+
+<h2>1　执行边界与不动清单</h2>
+
+<h3>1.1 第一轮已交付、禁止改动的成果</h3>
+<table>
+<tr><th>项</th><th>成果</th><th>禁止改动的文件</th></tr>
+<tr><td>N1 切片切痕</td><td>切痕随刀推进增长</td><td><code>core/cut-trace.js</code>、<code>assembly.js</code> 的 5 处切痕调用</td></tr>
+<tr><td>N2 饼干碎</td><td>新模型 + 贴图</td><td><code>core/cookie-crumbs.js</code>、<code>cookie-crumbs-data.js</code>、<code>images/cookie-crumbs.webp</code></td></tr>
+<tr><td>N3 断点恢复</td><td>恢复时重建夹心网格</td><td><code>build/verify-n3-filling-restore.cjs</code> 的断言</td></tr>
+<tr><td>N4 全屋机位</td><td>「全屋」预设 + 原地环视</td><td>视角预设列表与限位（水平 ±109°、俯仰 −77°~+17°）</td></tr>
+<tr><td>N5 裱花袋</td><td>袋身轮廓保险</td><td><code>core/bag-clearance.js</code></td></tr>
+<tr><td>N6 完成弹窗</td><td>截帧背景 + 隐藏 canvas</td><td><code>resultBackdrop</code> 相关逻辑、<code>build/verify-n6-result-modal.cjs</code> 的 15 项</td></tr>
+<tr><td>N7 工艺补全</td><td>细砂糖 60g、过筛、分次加糖、震模倒扣</td><td><code>RECIPE</code> 配方表、<code>VALID_PHASES</code>、货架糖罐</td></tr>
+<tr><td>N8 试夹心</td><td>对齐实机 fill2Fruit</td><td>试夹心形态逻辑</td></tr>
+<tr><td>N9 果酱摊</td><td>程序化摊状</td><td><code>core/jam-puddle.js</code></td></tr>
+<tr><td>N10 试摆</td><td>挪画 + 边缘转向 + 缩放</td><td>试摆拖拽与转向逻辑</td></tr>
+<tr><td>N11 主页文案</td><td>已删除</td><td>首页 footer</td></tr>
+<tr><td>R1–R16 视觉成果</td><td>墙图集、踢脚线、装饰画、三角旗等</td><td>所有 R 系列成果文件</td></tr>
+<tr><td>模型加载链</td><td>glb → glb.br + readCompressedFile</td><td><code>models/kitchen-kit.glb.br</code>、<code>kitchen-assets.js</code> 加载逻辑、<code>project.config.json</code> 的 <code>packOptions.include</code></td></tr>
+</table>
+
+<h3>1.2 本轮任何情况下禁止</h3>
+<div class="box warn">
+<ol>
+<li>改存档键结构（<code>phase</code>、<code>recipe</code>、<code>eggsLeft</code>、<code>sliceCount</code>、<code>turnSpeed</code>、<code>creamLayers</code>、<code>fruitLayers</code>、<code>coatCoverage</code>、<code>order</code>）。</li>
+<li>改 AppID、PITCH_MIN/PITCH_MAX、视角限位、灯光数量。</li>
+<li>改商品键（<code>nailong</code> 等）或购买状态语义。R14 只换模型外观，<b>商品键、价格、已购状态一律不动</b>。</li>
+<li>删墙、放宽视角限位来凑全景。</li>
+<li>commit / push / 上传 / 发布。</li>
+<li>用未备份的脚本进入厨房页并推进断点。</li>
+<li>只凭对象显隐或计数断言判定「修复完成」，不出实际画面截图。</li>
+</ol>
+</div>
+
+<h2>2　阅读与执行协议</h2>
+<ol>
+<li>动手前先复述本轮范围与你要做的项，列出每项的定位假设（文件 + 行号），不要直接改。</li>
+<li>有取证的项（R7/R8/R9/R10/R12）先取证，拿到数据再改。取证结论推翻文档假说的，按新结论修并写明推翻原因。</li>
+<li>每项完成后按 §9 出报告，<b>停下等审核</b>，不要自动进入下一项。</li>
+<li>遇到需要用户拍板的设计取舍，停下问，不要自己替用户选。</li>
+</ol>
+
+<h2>3　14 项现状表</h2>
+<p class="small">下列代码位置均为 2026-12-07 实读文件所得。行号可能因改动漂移，以函数名为准。</p>
+
+<table>
+<tr><th>项</th><th>用户诉求</th><th>现状与已核实位置</th><th>类型</th></tr>
+<tr>
+<td><b>R1</b></td>
+<td>称重环节要有称重读数</td>
+<td><code>kitchen.js:216</code> 有 <code>scaleWeight: 0</code> 字段；<code>kitchen.js:779</code> 写入 <code>Math.round(item.poured*10)/10</code>；<code>kitchen.wxml:129</code> 已渲染 <code>{{scaleWeight}}</code> + 单位。<b>读数字段与渲染都已存在</b>，需查明为何画面上看不到读数。</td>
+<td><span class="tag t-ev">取证</span></td>
+</tr>
+<tr>
+<td><b>R2</b></td>
+<td>上轮 N12 选 B，饱和度再低一点</td>
+<td>方案 B 参数在 <code>build/n12-20261207/plans.json</code>：<code>beamRGB [1.24,0.95,0.72]</code>、<code>corniceRGB [1.24,0.95,0.72]</code>、<code>seamFactor 0.5</code>、<code>seamWidth 0.008</code>。天花板与房梁材质在 <code>bakery-room.js:143-195</code>（<code>beamMat</code>、<code>seamMat</code>、<code>corniceMat</code>）。<b>上一轮只出图未改源码，本轮要把方案 B 正式落到代码。</b></td>
+<td><span class="tag t-go">直接做</span></td>
+</tr>
+<tr>
+<td><b>R3</b></td>
+<td>拿鸡蛋要有动作；备料第二步才打蛋，所以这环节要把鸡蛋拿出来放碗一边；磕蛋时秤读数也要变</td>
+<td><code>kitchen.js:46</code> 鸡蛋 <code>unit:'枚'</code>；<code>kitchen.js:216</code> <code>scaleWeight</code>；<code>kitchen.js:1035-1056</code> 是「磕鸡蛋」逻辑（<code>eggMeshes[index].visible=false</code> 隐藏鸡蛋）。<code>kitchen.js:794</code> 明确 <code>unit==='枚'</code> 时不更新 <code>scaleWeight</code>。<b>截图显示称料阶段已有鸡蛋按钮，需要把「拿出来放碗边」做成可见动作，且磕蛋时读数要变。</b></td>
+<td><span class="tag t-go">直接做</span></td>
+</tr>
+<tr>
+<td><b>R4</b></td>
+<td>搅动前后要有动作，不能一下就变，要边搅边渐变</td>
+<td><code>kitchen.js:184</code> <code>EMULSIFY_UNTIL = 34</code> 阈值；<code>kitchen.js:1131-1146</code> <code>updateStirVisual(p)</code>，其中 <code>kitchen.js:1134</code> 在 <code>p &gt;= EMULSIFY_UNTIL</code> 时直接 <code>showYolkBatter()</code>，<b>是显隐切换，没有渐变</b>。</td>
+<td><span class="tag t-go">直接做</span></td>
+</tr>
+<tr>
+<td><b>R5</b></td>
+<td>截图里那个突兀工具（硅胶刮刀）桌面没有、不要出现；搅动用原有工具</td>
+<td><b>根因已定位</b>：<code>kitchen-assets.js:162-186</code> 给 <code>ctx.whisk</code> 加了子物体 <code>fold-tool</code>（硅胶刮刀，<code>fold.visible=false</code>）。<code>kitchen.js:1178</code> 每帧按 <code>folding</code> 切换它与其他子物体的显隐。<b>问题在 <code>advanceStirMotion</code> 未覆盖的所有时刻，刮刀会停在上一帧状态。</b>另外 <code>kitchen-assets.js:25</code> 的 <code>staticGroups</code> 含 <code>fold_spatula</code>。</td>
+<td><span class="tag t-go">直接做</span></td>
+</tr>
+<tr>
+<td><b>R6</b></td>
+<td>烤箱烤蛋糕时灯光要从暗慢慢渐变到亮，暖色调</td>
+<td><b>根因已定位</b>：<code>kitchen.js:1288-1291</code> <code>startBaking()</code> 一次性 <code>glowMat.color.set(0xffb45e)</code> + <code>lampMat.color.set(0xffa02a)</code>，<b>是跳变不是渐变</b>。<code>OVEN_DARK = 0x8a4418</code> 在 <code>kitchen.js:37</code>；<code>finishBake()</code>（<code>kitchen.js:1314</code>）反向跳回。</td>
+<td><span class="tag t-go">直接做</span></td>
+</tr>
+<tr>
+<td><b>R7</b></td>
+<td>翻蛋糕时容易穿模</td>
+<td><code>kitchen.js:1321-1372</code> <code>playCoolDown()</code>：绕 Z 轴转 180°，抬高量 <code>lift = panBox.max.y - panBox.min.y</code>（<b>只算了模具高度</b>）。<b>假说：翻到 90° 时蛋糕侧面半径会扫到台面，抬高量不足导致穿模。需取证确认。</b></td>
+<td><span class="tag t-ev">取证</span></td>
+</tr>
+<tr>
+<td><b>R8</b></td>
+<td>切蛋糕时蛋糕还没分开就看到下一层；要做成挪开一层才能看见下一层，并做光影阴影优化</td>
+<td><code>assembly.js:169</code> <code>advanceCut(now)</code>（上下文 <code>149-183</code>）：<code>ms&gt;=2050</code> 时 <code>sponge.visible=false</code>、<code>remainder.visible</code>、<code>slice.visible=true</code>。<b>假说：分块显隐与移片时序重叠，导致移片前就看到下层截面。需取证。</b></td>
+<td><span class="tag t-ev">取证</span></td>
+</tr>
+<tr>
+<td><b>R9</b></td>
+<td>涂错奶油要刮掉时，视角容易闪一下</td>
+<td><b>根因已定位</b>：<code>assembly.js:599-620</code> 刮奶油动画（归位在 <code>613-616</code>），<code>u===1</code> 时一次性 <code>spatula.position.copy(spatulaHome)</code> + <code>bag.position.copy(bagHome)</code>，<b>是瞬移不是渐变</b>。抹刀在 650ms 内从 <code>x += .15 - .30*u</code> 扫过，结束时瞬移回原位。</td>
+<td><span class="tag t-ev">取证</span></td>
+</tr>
+<tr>
+<td><b>R10</b></td>
+<td>盖每层蛋糕时小料容易穿模进蛋糕，只有一半能看见</td>
+<td><code>assembly.js:529-564</code> <code>placeFruit</code> 记录 <code>fruitLayers</code>；<code>assembly.js:639-650</code> <code>fitLayer(sliceIndex, filled)</code>（<code>661</code> 处调用）把下缘顶点压到 <code>-SLICE_H/2 + .014</code>。<b>假说：小料 restY 按未填充的层高算，fitLayer 压平后小料被吃进蛋糕一半。需取证。</b></td>
+<td><span class="tag t-ev">取证</span></td>
+</tr>
+<tr>
+<td><b>R11</b></td>
+<td>挤花要可以连续挤，点一下挤一下太慢</td>
+<td><b>根因已定位</b>：<code>finishing.js:117-128</code> 每次点击把 rosette 压入 <code>pipeQueue</code>，<code>finishing.js:166-184</code> 串行逐个播放 <code>pipeMotion</code> 动画。队列串行导致点一下挤一下。<code>finishing.js:203</code> 用 <code>pipeBusy</code> 拦截完成按钮。</td>
+<td><span class="tag t-go">直接做</span></td>
+</tr>
+<tr>
+<td><b>R12</b></td>
+<td>最后出品时写的祝福容易消失</td>
+<td><code>finishing.js:284-340</code> <code>applyWish</code>：<code>wishMount</code> 挂在 <code>this.cake</code> 上，<code>wishPlane.visible=true</code>。<b>假说：出品阶段蛋糕姿态变化（倒扣/转盘/评分动画）或 <code>onUnload</code> 清理导致祝福被隐藏。需取证复现。</b></td>
+<td><span class="tag t-ev">取证</span></td>
+</tr>
+<tr>
+<td><b>R13</b></td>
+<td>出品后要加「继续下一单」和「回到主界面」两个按钮</td>
+<td><code>kitchen.wxml:357</code> 现有「再接一单」（<code>onNextOrder</code>）；<code>kitchen.wxml:381-383</code> 欣赏模式只有「再看结果」。<b>缺「回到主界面」。</b></td>
+<td><span class="tag t-go">直接做</span></td>
+</tr>
+<tr>
+<td><b>R14</b></td>
+<td>商城奶龙玩偶换成参考图的建模</td>
+<td>参考图 <code>docs/ref/r2-20261207/p14-nailong-ref.webp</code>（1079×1919）。现模型 <code>cake-decor.js:82-96</code> 是程序化球体拼的坐姿糖偶。<b>商品键 <code>nailong</code>（<code>catalog.js:20</code>）不动，只换外观。</b></td>
+<td><span class="tag t-new">WorkBuddy 自办</span></td>
+</tr>
+</table>
+
+<h2>4　范围表</h2>
+<table>
+<tr><th>在范围内</th><th>不在范围内</th></tr>
+<tr>
+<td>
+R1 称重读数<br>
+R2 N12 方案 B 落地并降饱和<br>
+R3 拿鸡蛋动作 + 磕蛋读数<br>
+R4 搅动渐变<br>
+R5 移除突兀刮刀<br>
+R6 烤箱灯光渐变<br>
+R7 翻蛋糕穿模<br>
+R8 切片下层可见时序 + 光影<br>
+R9 刮奶油视角闪<br>
+R10 盖层小料穿模<br>
+R11 连续挤花<br>
+R12 祝福消失<br>
+R13 出品双按钮<br>
+R14 奶龙玩偶建模（WorkBuddy 自办）
+</td>
+<td>
+第一轮 N1–N13 的返工<br>
+N12 的 A/C 方案（用户已选 B）<br>
+新增商品、新增配方、新增 phase<br>
+改存档键结构、AppID、视角限位<br>
+N13 未达成的分包 ≤1300KB 目标（需自定义 three.js 构建，风险高，另议）<br>
+真机验证与打包上传（等全部完成）<br>
+</td>
+</tr>
+</table>
+
+<h2>5　取证纪律</h2>
+<div class="box">
+<div class="box-title">取证项必须先拿到数据再改</div>
+<p>R1、R7、R8、R9、R10、R12 六项标记为取证。每一项的取证必须包含：</p>
+<ol>
+<li><b>复现缺陷的截图</b>（修改前）。截图要能看清问题，不是全景小图。</li>
+<li><b>量化数据</b>。例如 R7 翻蛋糕：逐帧记录蛋糕与台面的最小间距，列出穿模发生的角度与毫秒数。R10 小料：小料中心与蛋糕表面的高度差。R12 祝福：记录祝福在哪些时刻 visible 变 false。</li>
+<li><b>假说验证</b>。文档给的假说要么被证实要么被推翻，推翻就写明新结论。</li>
+<li><b>基线哈希</b>。取证前存 <code>build/r<i>x</i>-20261207/baseline-hashes.json</code>，取证脚本不改业务代码。</li>
+</ol>
+<p><b>取证脚本必须先备份存档</b>。只要脚本会 <code>reLaunch('/pages/kitchen/kitchen')</code> 或进入厨房页，就按第一轮的教训做：先备份当次真实存档 → finally 恢复 → 逐项核对并把核对结果写进报告。</p>
+</div>
+
+<h2 class="pagebreak">6　逐项施工要求</h2>
+
+<h3>6.1　R1　称重环节的称重读数</h3>
+<p><span class="tag t-ev">取证</span> 读数字段与渲染都已存在，先查清为什么画面上看不到。</p>
+<h4>取证</h4>
+<ol>
+<li>进入称料阶段，分别在「加一勺面粉」「加一勺糖」「加一勺牛奶」「加一勺玉米油」后截图，确认 <code>kitchen.wxml:129</code> 的读数区是否可见、数值是否随加入量变化。</li>
+<li>确认读数区是否被 3D 画面遮挡、或被 <code>hidden</code> 条件隐藏、或因 CSS 透明/尺寸为 0 而不可见。</li>
+<li>确认 <code>scaleWeight</code> 的更新是否只在 <code>onPour</code> 类函数里触发，玩家实际点「加一勺」时是否走到。</li>
+</ol>
+<h4>施工</h4>
+<ol>
+<li>读数要显示在<b>秤的旁边或上方</b>，与 3D 场景里的秤位置对应，而不是孤立的角落数字。</li>
+<li>数值随加入量实时变化，保留 1 位小数，带单位（g）。</li>
+<li>目标值与当前值同时可见，例如「面粉 85.0 / 120 g」，让玩家知道还差多少。</li>
+<li>超出容差时读数变色提示（沿用现有主题色，不要引入新色）。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>四种粉类/液体各一次加入的截图，读数数值与 <code>item.poured</code> 一致。</li>
+<li>读数在 390×844 与 320×568 下都可见、不被裁切。</li>
+<li>回归 13/13、40/40 不受影响。</li>
+</ul>
+
+<h3>6.2　R2　N12 方案 B 正式落地并降低饱和度</h3>
+<p><span class="tag t-go">直接做</span> 上一轮只出图未改源码，本轮把方案 B 写进代码并降饱和。</p>
+<h4>施工</h4>
+<ol>
+<li>把方案 B 的参数落到 <code>bakery-room.js:143-195</code>：
+<ul>
+<li>板缝：<code>seamFactor 0.5</code>、<code>seamWidth 0.008</code>、<code>boardCount 20</code>。</li>
+<li>梁与檐口：用 <code>beamRGB</code> / <code>corniceRGB</code> 线性乘色替代现状的 <code>0xd8c1aa</code> 十六进制。</li>
+</ul>
+</li>
+<li><b>降低饱和度</b>：方案 B 现状 <code>beamRGB [1.24, 0.95, 0.72]</code> 偏暖橙，通道差 0.52。本轮把饱和度再降一点，具体做法是收窄 RGB 通道差、保持亮度不变。<b>建议起点 <code>[1.14, 0.95, 0.78]</code>（通道差 0.36）</b>，梁与檐口同值。</li>
+<li><b>出图确认</b>：按 <code>build/n12-ceiling-shots.cjs</code> 的方法出「落地后」的抬头机位与默认机位截图，与 <code>build/n12-20261207/B-lookup.png</code> 并排比对，确认降饱和后梁不再是橙红色、但仍比顶面亮。</li>
+<li>顶面 <code>ceilingRGB [4.66, 8.35, 19.32]</code> <b>不动</b>（方案 B 的定义就是顶面不动）。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>源码里不再有 <code>beamColor: 0xd8c1aa</code> 硬编码，改为参数化的线性乘色。</li>
+<li>截图证明梁与檐口颜色比上一轮方案 B 更灰、饱和度更低，但层次仍在。</li>
+<li>板缝在抬头机位清晰可见。</li>
+<li>三根梁、四条檐口的数量、位置、尺寸不变。</li>
+<li>视觉审核 13/13、回归 40/40。</li>
+</ul>
+<div class="box warn">
+<div class="box-title">饱和度是主观项</div>
+<p>如果 <code>[1.14, 0.95, 0.78]</code> 降得不够或过头，<b>不要自己反复试到满意为止</b>。出「降饱和前 / 建议值 / 更低值」三张并排图，停下让用户选。</p>
+</div>
+
+<h3>6.3　R3　拿鸡蛋的动作 + 磕蛋时秤读数变化</h3>
+<p><span class="tag t-go">直接做</span> 用户诉求有三点，缺一不可。</p>
+<h4>施工</h4>
+<ol>
+<li><b>备料阶段：鸡蛋要拿出来放到碗边</b>。当前称料阶段鸡蛋在货架上（<code>kitchen.js:46</code> <code>unit:'枚'</code>），玩家点「加一枚鸡蛋」时应该有<b>把鸡蛋从货架拿到碗边</b>的可见动作，而不是直接数量 +1。
+<ul>
+<li>鸡蛋落到碗边（不是碗里），4 枚并排摆放。</li>
+<li>放好后「磕鸡蛋」按钮才可用。</li>
+<li>这一步不改存档语义：<code>eggsLeft</code> 仍然是 4，磕蛋才递减。</li>
+</ul>
+</li>
+<li><b>磕鸡蛋在分蛋阶段</b>（<code>kitchen.js:1035-1056</code>），不是备料阶段。备料阶段只负责把蛋拿到碗边。</li>
+<li><b>磕蛋时秤读数要变</b>。<code>kitchen.js:794</code> 现在明确跳过 <code>unit==='枚'</code> 的读数更新，本轮要改：鸡蛋有重量，磕蛋时读数要反映。
+<ul>
+<li>单枚鸡蛋按 50g 计（4 枚共 200g）。</li>
+<li>读数变化要与磕蛋动作同步，不要先变后动。</li>
+<li>注意：现有配方校验按「枚」计数，<b>不要改配方目标值与容差</b>，只是让读数显示重量。</li>
+</ul>
+</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>备料阶段截图：鸡蛋在碗边并排可见，不是空碗。</li>
+<li>拿蛋动作有中间帧截图（鸡蛋在货架与碗边之间）。</li>
+<li>磕蛋时读数变化的截图序列：磕前、磕中、磕后三个数值。</li>
+<li>4 枚磕完后 <code>eggsLeft===0</code>、进入 <code>yolkMix</code>，与原流程一致。</li>
+<li>旧存档恢复：<code>eggsLeft</code> 为 0/1/2/3 时恢复到正确位置，不出现重复拿蛋。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.4　R4　搅动过程渐变</h3>
+<p><span class="tag t-go">直接做</span> 现在是显隐切换，要改成边搅边变。</p>
+<h4>施工</h4>
+<ol>
+<li><code>kitchen.js:1131-1146</code> <code>updateStirVisual(p)</code> 里（硬切换在 <code>1134</code>），<code>p &gt;= EMULSIFY_UNTIL</code> 时的 <code>showYolkBatter()</code> 硬切换要改成<b>按进度连续过渡</b>。</li>
+<li>过渡要同时体现在三方面：
+<ul>
+<li><b>颜色</b>：油奶的半透明黄 → 蛋黄糊的乳黄，线性插值。</li>
+<li><b>液面高度</b>：随搅动缓慢上升，用现有 <code>updateBowlFill</code> 的 level 参数。</li>
+<li><b>表面形态</b>：油水分层的痕迹随进度淡出，不要一下消失。</li>
+</ul>
+</li>
+<li>过渡必须由玩家搅动驱动，不能播自动动画。玩家停止搅动，过渡就停在当前进度。</li>
+<li>过渡区间建议占 <code>EMULSIFY_UNTIL</code> 前后各一段，不要在 0% 就有明显蛋黄糊、也不要到 100% 才突然成形。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>同一锅在 0%、25%、50%、75%、100% 五个进度的截图，颜色与液面连续变化，没有跳变。</li>
+<li>停止搅动后截图与停止前一致（证明不是自动动画）。</li>
+<li>蛋白打发阶段（<code>whip</code>）同理检查：鱼眼泡 → 细腻 → 湿性 → 硬性的形态变化也要连续。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.5　R5　移除突兀的硅胶刮刀</h3>
+<p><span class="tag t-go">直接做</span> 根因已定位，用户诉求明确：<b>这个工具不要出现，搅动用原有工具。</b></p>
+<h4>根因</h4>
+<p><code>kitchen-assets.js:162-186</code> 给 <code>ctx.whisk</code> 加了子物体 <code>fold-tool</code>（硅胶刮刀：木柄 + 硅胶颈 + 挤出成型的刮片），默认 <code>fold.visible=false</code>。<code>kitchen.js:1178</code> 每帧按 <code>folding</code>（<code>phase==='fold' || phase==='foldReady'</code>）切换它与 <code>whiskOnly</code> 子物体的显隐。</p>
+<p><b>问题</b>：<code>advanceStirMotion</code> 在 <code>kitchen.js:642</code> 每帧调用，但截图显示刮刀出现在不该出现的阶段（搅蛋黄糊、搅蛋白）。可能原因：阶段切换瞬间的帧序问题、<code>advanceStirMotion</code> 提前 return 跳过了显隐更新、或页面恢复时状态残留。</p>
+<h4>施工</h4>
+<ol>
+<li><b>首选方案：直接移除硅胶刮刀</b>。用户明确说「这个画面不要出现这个，也不要用这个搅动，用原有的工具搅动就行」。删除 <code>kitchen-assets.js:162-186</code> 的 <code>fold-tool</code> 构建与 <code>whiskOnly</code> 标记，<code>kitchen.js:1178</code> 的切换逻辑一并去掉。</li>
+<li>翻拌阶段（<code>fold</code> / <code>foldReady</code>）<b>继续用打蛋器</b>表现。翻拌与搅动的区别靠动作幅度和速度体现，不靠换工具。</li>
+<li>检查 <code>kitchen-assets.js:25</code> 的 <code>staticGroups</code> 里 <code>fold_spatula</code> 是否也随之不需要，若是不再引用则清理，但<b>不要删 GLB 里的原始网格</b>（避免影响其他引用）。</li>
+<li>确认打蛋器模型（<code>kitchen-assets.js:136-157</code> 重建的握柄 + 钢丝圈）在所有搅动阶段完整显示。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>截图确认：称料、搅蛋黄糊、打蛋白、翻拌四个阶段，碗里<b>只有打蛋器</b>，没有硅胶刮刀。</li>
+<li>打蛋器的钢丝圈完整（不是只有握柄）。</li>
+<li>移除后 draw call 不增加。</li>
+<li>回归 40/40；<code>build/verify-n4-room-view.cjs</code> 等涉及场景对象的专项不受影响。</li>
+</ul>
+<div class="box">
+<div class="box-title">如果移除会破坏其他功能</div>
+<p>若查证后发现 <code>fold-tool</code> 还承担了别的用途（例如某处的可见性判断依赖它），<b>不要强删</b>。改为：把它从 <code>ctx.whisk</code> 移到独立的常驻隐藏组，保证任何阶段都不参与渲染，并在报告里说明为什么不能直接删。</p>
+</div>
+
+<h3>6.6　R6　烤箱灯光从暗到亮渐变</h3>
+<p><span class="tag t-go">直接做</span> 根因已定位。</p>
+<h4>根因</h4>
+<p><code>kitchen.js:1288-1291</code> <code>startBaking()</code> 里 <code>glowMat.color.set(0xffb45e)</code> 与 <code>lampMat.color.set(0xffa02a)</code> 是一次性跳变。<code>finishBake()</code>（<code>kitchen.js:1314</code>）反向跳回 <code>OVEN_DARK</code>（<code>0x8a4418</code>）。</p>
+<h4>施工</h4>
+<ol>
+<li>烘烤开始后，炉内暖光从 <code>OVEN_DARK</code> <b>渐变</b>到目标亮色，与 <code>bakeProgress</code>（0→100，<code>kitchen.js:1300-1304</code> 每 500ms +10）<b>同步推进</b>，不是独立定时器。</li>
+<li>渐变曲线用 ease-in-out，让「慢慢亮起来」的观感明显，不要线性。</li>
+<li>暖色调为主：目标色保持在 <code>0xffb45e</code> 附近，不要偏白或偏冷。</li>
+<li>渐变要作用在<b>炉内发光材质和状态灯两者</b>上，不要只改一个。</li>
+<li>出炉时（<code>finishBake</code>）反向渐变回暗，不要跳变。</li>
+<li>渐变期间玩家可以继续操作（转视角等），不能卡住交互。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>烘烤 0%、25%、50%、75%、100% 五个进度的炉门特写截图，亮度连续上升、无跳变。</li>
+<li>截图里炉内明显是暖色，不是白/冷色。</li>
+<li>出炉后炉内回到暗色，同样有渐变过渡的截图。</li>
+<li>不新增实时灯光（现有灯光数量不变，只改材质发光）。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.7　R7　翻蛋糕穿模</h3>
+<p><span class="tag t-ev">取证</span> 假说待验证。</p>
+<h4>取证</h4>
+<ol>
+<li>触发 <code>playCoolDown()</code>（<code>kitchen.js:1321</code>），逐帧记录：<code>cake.rotation.z</code>、<code>cake.position.y</code>、蛋糕世界包围盒最低点、转盘/台面高度。</li>
+<li>找出穿模发生的角度区间与毫秒数。翻到 90° 时蛋糕侧面的最低点是否低于台面？</li>
+<li>验证假说：<code>lift = panBox.max.y - panBox.min.y</code> 只算了模具高度，没算蛋糕半径。</li>
+<li>同时检查翻回正位（<code>RETURN_MS</code>）阶段是否也穿模。</li>
+</ol>
+<h4>施工（按取证结论）</h4>
+<ol>
+<li>若假说成立：抬高量改为按<b>蛋糕+模具整体在旋转过程中的最低点</b>计算，而不是只按模具高度。可以用解析几何算出绕 Z 轴旋转 180° 过程中包围盒最低点所需的最小抬升。</li>
+<li>或者改用更稳的做法：先把蛋糕抬到足够高再翻，翻完落回。抬升曲线与旋转曲线配合，保证任意时刻最低点都高于台面。</li>
+<li>保留现有时序（<code>SHAKE_MS 600</code>、<code>INVERT_MS 1500</code>、<code>RETURN_MS 500</code>）与震模表现。</li>
+<li>不引入真实碰撞检测（性能与复杂度风险），用解析计算保证不穿模。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>逐帧数据证明：整个倒扣与翻回过程中，蛋糕+模具最低点始终高于台面（留出数值余量，写进报告）。</li>
+<li>倒扣中段与翻回中段的截图，画面里看不到蛋糕陷进台面或转盘。</li>
+<li>翻回正位后 <code>cake.rotation.z === 0</code>、<code>cake.position.y === homeY</code>。</li>
+<li><code>clearBakeTimers()</code>（<code>kitchen.js:1676</code>）与重做本单的姿态归位（<code>kitchen.js:1698</code>）仍正常。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.8　R8　切片时序与光影</h3>
+<p><span class="tag t-ev">取证</span> 用户诉求有两层：<b>时序</b>（挪开一层才看见下一层）与<b>光影</b>（阴影优化）。</p>
+<h4>取证</h4>
+<ol>
+<li>跑两刀完整流程，在 <code>advanceCut</code>（<code>assembly.js:149-183</code>）的每个关键时刻记录：<code>sponge.visible</code>、<code>remainder.visible</code>、<code>slices[i].visible</code>、<code>slices[i].position</code>。</li>
+<li>确认 <code>ms &gt;= 2050</code> 时的分块显隐（<code>assembly.js:155-159</code>、<code>181-183</code>）与移片动画（<code>ms &gt;= 2400</code>）的时序关系：<b>下层截面是否在移片开始前就暴露了？</b></li>
+<li>截图复现：切完但还没挪开时，能否看到下层的截面？</li>
+</ol>
+<h4>施工</h4>
+<ol>
+<li><b>时序</b>：下层截面只在<b>上层被挪开</b>后才暴露。实现方式：
+<ul>
+<li>切完时上层仍盖在原位（只显示切痕），不立刻切换显隐。</li>
+<li>移片动画开始后，上层随移开动作逐渐露出下层。</li>
+<li>如果上下层之间原本就有缝隙导致提前可见，用一个与上层同色的薄遮片盖住，移片时同步移除。</li>
+</ul>
+</li>
+<li><b>光影</b>：移开后的下层截面要有阴影过渡，不能是生硬的平面。
+<ul>
+<li>上层移开时在下层截面投下移动的阴影（可用现有的贴图蒙版或顶点色技术，<b>不要开实时阴影</b>——项目明确不开实时阴影）。</li>
+<li>截面边缘做一圈略暗的过渡，表现奶油/蛋糕体的厚度。</li>
+<li>保持项目现有性能红线：不新增实时阴影、不新增灯光。</li>
+</ul>
+</li>
+<li><b>不要改动 N1 已验收的切痕逻辑</b>。切痕仍然随刀推进增长，2050ms 保留完整切痕、2400ms 移片时隐藏。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>切完未挪开时的截图：<b>看不到</b>下层截面，只有切痕。</li>
+<li>移片过程中段截图：下层逐步露出，有阴影过渡。</li>
+<li>移片完成后截图：下层完整可见，边缘有厚度感。</li>
+<li>N1 专项 7/7 仍通过（切痕行为未破坏）。</li>
+<li>draw call 不增加（阴影用贴图/顶点色实现）。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.9　R9　刮奶油时视角闪动</h3>
+<p><span class="tag t-ev">取证</span> 根因已定位，需取证确认。</p>
+<h4>根因</h4>
+<p><code>assembly.js:599-620</code> 刮奶油动画（归位在 <code>613-616</code>）：抹刀在 650ms 内沿 <code>x += .15 - .30*u</code> 扫过，<code>u===1</code> 时一次性 <code>spatula.position.copy(spatulaHome)</code> 与 <code>bag.position.copy(bagHome)</code>——<b>工具瞬移回原位</b>。若抹刀扫过路径离相机很近，或瞬移那一帧伴随视角预设切换，就会看到闪动。</p>
+<h4>取证</h4>
+<ol>
+<li>触发刮奶油（<code>assembly.js:570</code>（刮奶油 rework 起点，函数入口在其上方）），逐帧记录相机 position/quaternion 与抹刀、裱花袋的 position。</li>
+<li>确认闪动是<b>工具瞬移</b>造成的，还是<b>相机跳变</b>造成的。两者的修法不同。</li>
+<li>截图：刮奶油前、刮奶油中、刮完瞬间、刮完 200ms 后，四张对比。</li>
+</ol>
+<h4>施工（按取证结论）</h4>
+<ol>
+<li>若为工具瞬移：把归位改成<b>渐变归位</b>。抹刀扫完后用 200~300ms 缓动回到 <code>spatulaHome</code>，裱花袋同理。不要在 <code>u===1</code> 那一帧直接 copy。</li>
+<li>若为相机跳变：查明是哪段视角逻辑在刮奶油期间被触发，改为在刮奶油期间保持相机不动。</li>
+<li>两种情况都要保证：刮奶油前后<b>相机位置与朝向完全一致</b>。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>逐帧数据证明：刮奶油全过程中相机 position 与 quaternion 无突变（相邻帧变化量低于阈值，写进报告）。</li>
+<li>刮奶油前后截图，相机视角完全一致。</li>
+<li>抹刀归位有渐变，不是瞬移（刮完瞬间与 200ms 后的抹刀位置不同）。</li>
+<li>刮净后能重新挤奶油（<code>beginPipeStage</code> 正常触发）。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.10　R10　盖层时小料穿模</h3>
+<p><span class="tag t-ev">取证</span> 假说待验证。</p>
+<h4>取证</h4>
+<ol>
+<li>在 <code>fill1Fruit</code> / <code>fill2Fruit</code> 阶段放小料，然后盖上层（触发 <code>fitLayer</code>，<code>assembly.js:639-650</code>），记录：
+<ul>
+<li>小料的 <code>restY</code> 与实际世界 Y 坐标。</li>
+<li>上层蛋糕底面的世界 Y 坐标。</li>
+<li>小料被吃掉的高度比例。</li>
+</ul>
+</li>
+<li>验证假说：小料 <code>restY</code> 按未填充的层高计算，<code>fitLayer</code> 压平后小料被吃进蛋糕一半。</li>
+<li>截图复现：盖层后小料只露出一半。</li>
+</ol>
+<h4>施工（按取证结论）</h4>
+<ol>
+<li>小料高度要按<b>填充后的实际层高</b>计算，与 <code>fitLayer</code> 压平后的上表面一致。</li>
+<li>盖层后小料应<b>完整可见</b>（至少露出 80% 高度），不能只有一半。</li>
+<li>如果小料本身比层高还高（小料顶部会顶出上层），按小料实际高度调整上表面，或者让小料略微陷入（陷入比例不超过 20%，且要表现成"压在奶油里"而不是"被切一半"）。</li>
+<li><b>举一反三</b>：同样的问题要检查所有会被盖层影响的夹心材料——奶油夹层、水果、果酱摊、饼干碎。逐个截图确认。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>盖层后截图：每种小料都完整可见，无一半被吃。</li>
+<li>量化数据：小料露出高度比例 ≥ 80%，写进报告。</li>
+<li>奶油夹层、水果、果酱、饼干碎四类材料都有盖层后截图。</li>
+<li>N3 专项 12/12 仍通过（断点恢复重建夹心网格的行为未破坏）。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.11　R11　连续挤花</h3>
+<p><span class="tag t-go">直接做</span> 根因已定位。</p>
+<h4>根因</h4>
+<p><code>finishing.js:117-128</code> 每次点击把 rosette 压入 <code>pipeQueue</code>；<code>finishing.js:166-184</code> 串行逐个播放 <code>pipeMotion</code> 生长动画（<code>startRosette</code> / <code>advanceRosette</code>）。队列串行导致每点一次要等上一朵长完，观感就是「点一下挤一下」。</p>
+<h4>施工</h4>
+<ol>
+<li><b>支持按住连续挤</b>：手指按住顶面不动时，按固定间隔自动挤出下一朵，间隔建议 180~250ms（可按实际手感调整）。</li>
+<li><b>支持快速连点</b>：连续点击时，动画不能互相阻塞。多朵可以<b>并行生长</b>，不要串行排队等上一朵完成。</li>
+<li><b>保留挤花动画</b>：每朵仍然要有从裱花袋挤出的生长表现（<code>finishing.js:198-199</code> 的 scale 渐变），只是允许多朵同时进行。</li>
+<li><b>保留现有约束</b>：
+<ul>
+<li>写字通道留空（<code>finishing.js:98-105</code> 的 lane 判断）不能被连挤破坏。</li>
+<li>拥挤判断（<code>finishing.js:113-118</code>）仍生效，连挤时不能叠在一起。</li>
+<li>顶面范围限制（<code>finishing.js:107</code>）仍生效。</li>
+</ul>
+</li>
+<li><code>pipeBusy</code>（<code>finishing.js:203</code>、<code>kitchen.wxml:285</code>）：改成只在「正在连挤」时禁用完成按钮，队列清空后立即可用。</li>
+<li>连挤时裱花袋要跟着移动到当前挤出位置，不能原地不动只冒花。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>按住 2 秒的截图序列：至少挤出 6 朵，间隔均匀，位置不重叠。</li>
+<li>快速连点 5 次的截图：5 朵都出现，没有被丢弃或卡住。</li>
+<li>写字通道仍然留空（连挤不会挤进通道）。</li>
+<li>连挤结束后「挤花完成，去装饰」立即可点。</li>
+<li><code>rosetteCount</code> 计数与实际朵数一致，评分逻辑不受影响。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.12　R12　祝福消失</h3>
+<p><span class="tag t-ev">取证</span> 假说待验证。</p>
+<h4>取证</h4>
+<ol>
+<li>走完写祝福（<code>finishing.js:284</code> <code>applyWish</code>）→ 出品（进入 <code>result</code>）→ 弹窗 → 关闭弹窗欣赏蛋糕 → 再看结果。全流程记录 <code>wishPlane.visible</code> 与 <code>wishMount.visible</code>。</li>
+<li>找出祝福在哪一步消失。候选：出品时蛋糕姿态变化、转盘旋转导致 <code>wishBearing</code> 错位、弹窗截帧背景替换、<code>onUnload</code> 清理、重新进入页面时 <code>appliedWish</code> 未恢复。</li>
+<li>截图复现：出品后、弹窗关闭后、欣赏模式下的祝福可见性。</li>
+</ol>
+<h4>施工（按取证结论）</h4>
+<ol>
+<li>祝福写上后在<b>整个 result 阶段</b>（含弹窗打开、关闭、欣赏模式）必须持续可见。</li>
+<li>如果消失原因是 <code>onUnload</code>/重新进入：<code>appliedWish</code> 要能从存档恢复，重新挂上 <code>wishMount</code>。</li>
+<li>如果原因是转盘旋转或蛋糕姿态：祝福挂点要跟着蛋糕走，不能被转盘转动带偏或被遮住。</li>
+<li>弹窗截帧背景（<code>resultBackdrop</code>，N6 的成果）里要<b>包含祝福</b>——截帧时机要在祝福挂好之后。</li>
+<li>不要改存档键结构。若需要持久化祝福文字，只能复用现有 <code>order.wish</code> 字段。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>截图：写完祝福、出品瞬间、弹窗打开、弹窗关闭、欣赏模式、点「再看结果」六个时刻，祝福都可见且位置正确。</li>
+<li>蛋糕与牌子两种写字模式都测。</li>
+<li>退出页面重新进入同一单，祝福仍在。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.13　R13　出品后的双按钮</h3>
+<p><span class="tag t-go">直接做</span> UI 规范见附录 B。</p>
+<h4>施工</h4>
+<ol>
+<li>在 <code>kitchen.wxml:357</code> 现有「再接一单」旁，新增「回到主界面」按钮。</li>
+<li>两个按钮在<b>弹窗</b>和<b>欣赏模式</b>两处都要能点到：
+<ul>
+<li>弹窗卡片里：主按钮「继续下一单」，次按钮「回到主界面」。</li>
+<li>关闭弹窗进入欣赏模式后：底部 bar 里同样提供这两个按钮（现在只有「再看结果」）。</li>
+</ul>
+</li>
+<li>「回到主界面」用 <code>wx.reLaunch</code> 或 <code>wx.switchTab</code> 回到首页（按现有路由配置选择，首页 <code>pages/home/home</code> 不是 tabBar 页面，用 <code>reLaunch</code>）。</li>
+<li>「继续下一单」沿用现有 <code>onNextOrder</code> 逻辑，行为不变。</li>
+<li>离开前要确认本单结算已完成（金币、评分已写入），不要出现「回主界面后金币没到账」。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>弹窗里两个按钮可见，触控区 ≥ 44×44px。</li>
+<li>点「回到主界面」后回到首页，金币与等级已更新。</li>
+<li>点「继续下一单」后进入新订单，行为与原来一致。</li>
+<li>欣赏模式下两个按钮同样可用。</li>
+<li>320×568 短屏下按钮不溢出、不重叠。</li>
+<li>回归 40/40。</li>
+</ul>
+
+<h3>6.14　R14　奶龙玩偶建模（WorkBuddy 自办）</h3>
+<p><span class="tag t-new">WorkBuddy 自办</span> 用户明确说这项不用 Codex，由 WorkBuddy 侧完成。</p>
+<h4>现状</h4>
+<p><code>cake-decor.js:82-96</code> 是程序化球体拼的坐姿糖偶：身体球 + 头球 + 肚皮 + 嘴 + 眼睛 + 小耳朵 + 尾巴。<code>catalog.js:20</code> 商品键 <code>nailong</code>、名称「奶龙糖偶」、分类 <code>deco</code>、价格 300。</p>
+<h4>目标外观（按参考图）</h4>
+<p>参考图 <code>docs/ref/r2-20261207/p14-nailong-ref.webp</code>。关键特征：</p>
+<ul>
+<li><b>站姿单脚</b>：一条腿站立，另一条腿与双臂一起上举（参考图是双臂上举、双腿分开成 Y 形的站姿）。</li>
+<li><b>圆肚皮</b>：大面积浅米色肚皮，占身体正面大部分。</li>
+<li><b>头部</b>：圆润无角，绿色大眼（黑瞳孔 + 绿虹膜），微笑嘴线。</li>
+<li><b>手臂</b>：上举过头，末端是深棕色手爪。</li>
+<li><b>脚</b>：深棕色脚掌。</li>
+<li><b>配色</b>：主体亮黄（近似 <code>0xf7c73d</code> ~ <code>0xffd64b</code>），肚皮浅米（近似 <code>0xffedaf</code>），手脚深棕（近似 <code>0x8e612e</code>）。</li>
+</ul>
+<h4>施工</h4>
+<ol>
+<li>在 <code>cake-decor.js</code> 的 <code>nailong</code> 分支重建模型，按附录 A 的规格。</li>
+<li><b>商品键、名称、价格、分类一律不动</b>。只换外观。</li>
+<li>保持与其他装饰模型一致的接口：返回 Group、有 <code>userData.radius</code>、尺寸与现有装饰协调（放在蛋糕顶面不超出 <code>.157</code> 半径限制）。</li>
+<li>模型要能放在蛋糕顶面作为装饰（<code>cat: 'deco'</code>），所以整体高度不能太高——参考图是站姿，但放在蛋糕上要按比例缩小。</li>
+</ol>
+<h4>验收</h4>
+<ul>
+<li>正面、侧面、背面、俯视四个角度截图，与参考图并排比对。</li>
+<li>放在蛋糕顶面不超出装饰范围限制。</li>
+<li>商城预览、试摆、厨房三处显示一致（这三处共用模型）。</li>
+<li>三角面数不超出现有装饰的量级（不显著增加包体与 draw call）。</li>
+</ul>
+
+<h2 class="pagebreak">7　行业硬指标</h2>
+<table>
+<tr><th>指标</th><th>要求</th><th>验证方式</th></tr>
+<tr><td>视觉审核</td><td>13/13</td><td><code>node build/audit-final-look.cjs</code></td></tr>
+<tr><td>厨房回归</td><td>40/40</td><td><code>node build/verify-kitchen-regressions.cjs</code></td></tr>
+<tr><td>第一轮专项不回退</td><td>N1 7/7、N2 7/7、N3 12/12、N4 10/10、N5 10/10、N6 15/15、N7 15/15、N8 12/12、N9 14/14、N10 16/16</td><td><code>node --test build/verify-n*.cjs</code></td></tr>
+<tr><td>厨房分包</td><td>&lt; 2048KB</td><td>目录字节累加（注意：这是本地未压缩值，不等于打包结果）</td></tr>
+<tr><td>主包</td><td>&lt; 2048KB</td><td>同上</td></tr>
+<tr><td>默认全场景 draw call</td><td>≤ 100</td><td>模拟器取证读取 <code>renderer.info.render.calls</code></td></tr>
+<tr><td>新增实时灯</td><td>0</td><td>代码核对</td></tr>
+<tr><td>新增实时阴影</td><td>0</td><td>代码核对（R8 的阴影必须用贴图/顶点色实现）</td></tr>
+<tr><td>setData 频率</td><td>≤ 2 次/秒（高频动画除外）</td><td>代码核对</td></tr>
+<tr><td>像素比上限</td><td>2</td><td>代码核对</td></tr>
+</table>
+<div class="box warn">
+<div class="box-title">不要改既有断言</div>
+<p>第一轮的专项脚本与两套门禁脚本<b>不允许修改断言</b>。如果某项改动导致既有断言失败，那是改动有问题，不是断言有问题。确实需要改断言的，停下说明原因。</p>
+</div>
+
+<h2>8　体积评估</h2>
+<table>
+<tr><th>项</th><th>预估变化</th><th>说明</th></tr>
+<tr><td>R1 称重读数</td><td>+0.5 KB</td><td>纯 WXML/WXSS，无贴图</td></tr>
+<tr><td>R2 N12 落地</td><td>±0 KB</td><td>只改材质参数与几何尺寸</td></tr>
+<tr><td>R3 拿蛋动作</td><td>+1 KB</td><td>动画逻辑，无新模型</td></tr>
+<tr><td>R4 搅动渐变</td><td>+1 KB</td><td>颜色与液面插值逻辑</td></tr>
+<tr><td>R5 移除刮刀</td><td><b>−1 KB</b></td><td>删代码与模型构建</td></tr>
+<tr><td>R6 烤箱渐变</td><td>+0.5 KB</td><td>材质颜色插值</td></tr>
+<tr><td>R7 翻蛋糕</td><td>+1 KB</td><td>解析几何计算</td></tr>
+<tr><td>R8 切片光影</td><td>+2 KB</td><td>遮片与阴影贴图逻辑；若需新贴图 ≤ 10KB</td></tr>
+<tr><td>R9 刮奶油</td><td>+0.5 KB</td><td>归位缓动</td></tr>
+<tr><td>R10 小料</td><td>+0.5 KB</td><td>高度计算修正</td></tr>
+<tr><td>R11 连续挤花</td><td>+1.5 KB</td><td>并行生长与连挤逻辑</td></tr>
+<tr><td>R12 祝福</td><td>+0.5 KB</td><td>可见性保持逻辑</td></tr>
+<tr><td>R13 双按钮</td><td>+1 KB</td><td>WXML/WXSS + 跳转</td></tr>
+<tr><td>R14 奶龙建模</td><td>+1 KB</td><td>程序化建模，无贴图</td></tr>
+<tr><td><b>合计</b></td><td><b>约 +10 KB</b></td><td>厨房分包现 1905KB，余 143KB，够用</td></tr>
+</table>
+<div class="box">
+<div class="box-title">体积纪律</div>
+<p>本轮预计只增约 10KB，风险低。但仍要注意：</p>
+<ul>
+<li>R8 若需新贴图，单独报压缩后体积再落盘，预算 ≤ 10KB。</li>
+<li>不要新增任何未在预算表里的资源。</li>
+<li>报告里给出改动前后的实际字节数，不要写「预计」。</li>
+</ul>
+</div>
+
+<h2>9　回报格式</h2>
+<p>每项完成后输出 HTML 报告（格式参照 <code>docs/N1-切片同步切痕-验收报告.html</code>），必须包含：</p>
+<ol>
+<li><b>改动文件与关键行号</b>。格式：「文件 / 行号 / 用途」，只列本轮改的。</li>
+<li><b>仅本轮改动的 diff</b>。存为 <code>build/r<i>x</i>-20261207/review-&lt;文件&gt;.diff</code>，基于基线副本生成，<b>不要用 git diff 全文</b>。</li>
+<li><b>实跑命令与原始结果数字</b>。写实际数字（7/7、13/13、40/40），不要写「预期通过」。</li>
+<li><b>截图文件路径</b>。取证项要含修改前后的对比图。</li>
+<li><b>取证结论</b>。假说证实或推翻，推翻要写新结论与原因。</li>
+<li><b>存档处理</b>。备份位置、恢复核对结果。</li>
+<li><b>体积变化</b>。改动前后字节数。</li>
+<li><b>未验证项</b>。如实列出，不要写成已完成。</li>
+</ol>
+<div class="box warn">
+<div class="box-title">绝对不要</div>
+<ul>
+<li>把「对象存在」「计数正确」当作「画面正确」。必须有实际画面截图。</li>
+<li>把未跑过的验证写成通过。</li>
+<li>用 git diff 全文充当本轮改动清单。</li>
+<li>自动进入下一项。</li>
+</ul>
+</div>
+
+<h2 class="pagebreak">附录 A　R14 奶龙玩偶建模规格</h2>
+<p class="small">WorkBuddy 自办。参考图 <code>docs/ref/r2-20261207/p14-nailong-ref.webp</code>。</p>
+
+<h3>A.1　造型拆解</h3>
+<table>
+<tr><th>部位</th><th>形态</th><th>参考色</th><th>备注</th></tr>
+<tr><td>身体</td><td>圆润的梨形，上窄下宽</td><td><code>0xf7c73d</code> 亮黄</td><td>正面大面积被肚皮占据</td></tr>
+<tr><td>肚皮</td><td>大椭圆浅色区，占身体正面约 60%</td><td><code>0xffedaf</code> 浅米</td><td>边缘平滑过渡，不要硬边</td></tr>
+<tr><td>头</td><td>圆润无角，与身体连成一体</td><td><code>0xffd64b</code> 稍亮黄</td><td>参考图头身比约 1:2.2</td></tr>
+<tr><td>眼睛</td><td>绿色虹膜 + 黑色瞳孔，略大</td><td>虹膜 <code>0x4fae5a</code>，瞳孔 <code>0x1a1a1a</code></td><td>两眼间距较宽，显得憨</td></tr>
+<tr><td>嘴</td><td>一条上弯的细线（微笑）</td><td><code>0x9f672c</code> 深棕</td><td>不要做成立体嘴</td></tr>
+<tr><td>手臂</td><td>上举过头，末端手爪</td><td>臂 <code>0xf7c73d</code>，爪 <code>0x8e612e</code></td><td>参考图是双臂上举</td></tr>
+<tr><td>腿</td><td>站姿，一条腿支撑</td><td>腿 <code>0xf7c73d</code>，脚掌 <code>0x8e612e</code></td><td>参考图双腿分开成 Y 形</td></tr>
+</table>
+
+<h3>A.2　建模方式</h3>
+<p>沿用现有程序化建模风格（<code>cake-decor.js</code> 的 <code>sphere()</code> / <code>paws()</code> / <code>eyes()</code> 辅助函数），不引入外部模型文件，理由：</p>
+<ul>
+<li>零成本约束：项目不买模型、不买服务器。</li>
+<li>其他装饰（兔子、猫、熊）都是程序化球体拼的，风格统一。</li>
+<li>不增加包体（无 GLB、无贴图）。</li>
+</ul>
+<p>肚皮用略扁的球体贴在身体正面，或用第二层稍大的球体做「染色」表现——参考现有 <code>sphere(0xffedaf, [0,.021,.015], [.014,.017,.0035])</code> 的做法。</p>
+
+<h3>A.3　尺寸与摆放</h3>
+<ul>
+<li>作为蛋糕顶面装饰（<code>cat: 'deco'</code>），整体高度控制在 <b>0.06~0.075</b>（米），与现有兔子/猫装饰量级一致。</li>
+<li>底部中心在原点，脚掌贴地。</li>
+<li>设置 <code>userData.radius</code>，用于装饰拥挤判断（参照现有 rosette 的 <code>.014</code> 与蜡烛的 <code>.006</code>，奶龙建议 <code>.022</code>）。</li>
+<li>要能通过 <code>finishing.js:107</code> 的范围检查：<code>Math.hypot(local.x, local.z) + radius &lt;= .157</code>。</li>
+</ul>
+
+<h3>A.4　验收截图</h3>
+<p>四个角度（正面 / 侧面 / 背面 / 俯视）各一张，与参考图并排比对。另外要有一张放在蛋糕顶面的截图，确认比例协调、不超出装饰范围。</p>
+
+<h2>附录 B　R13 按钮与 R1 读数的 UI 规范</h2>
+<p class="small">沿用项目现有主题（<code>miniprogram/styles/bakery-theme.wxss</code>），不引入新色系。</p>
+
+<h3>B.1　R13 出品双按钮</h3>
+<table>
+<tr><th>元素</th><th>规范</th></tr>
+<tr><td>布局</td><td>两个按钮纵向排列或横向并排（按弹窗卡片宽度定）。主按钮在上/在左，次按钮在下/在右。</td></tr>
+<tr><td>主按钮「继续下一单」</td><td>沿用现有 <code>op-btn op-main</code> 样式，蜂蜜金底深棕字。</td></tr>
+<tr><td>次按钮「回到主界面」</td><td>用现有次级按钮样式（描边 + 透明底），不要抢主按钮视觉。</td></tr>
+<tr><td>触控区</td><td>两个按钮都 ≥ 44×44 px，间距 ≥ 8 px。</td></tr>
+<tr><td>文案</td><td>「继续下一单」「回到主界面」。不要用「再来一单」这类与现有「再接一单」不一致的说法。</td></tr>
+<tr><td>弹窗内位置</td><td>在「欣赏蛋糕」按钮上方或下方，但两个新按钮要明显可点。</td></tr>
+<tr><td>欣赏模式</td><td>底部 bar 里同样提供这两个按钮，与「再看结果」并列或分行。</td></tr>
+<tr><td>短屏</td><td>320×568 下不溢出；必要时弹窗内容区内部滚动。</td></tr>
+</table>
+<div class="box">
+<div class="box-title">弹窗关闭后的操作路径</div>
+<p>现有流程：弹窗（恭喜你）→ 关闭 → 欣赏模式（只有「再看结果」）。本轮要保证：<b>欣赏模式下也能直接「继续下一单」和「回到主界面」</b>，不要逼用户先点「再看结果」回到弹窗才能走。</p>
+</div>
+
+<h3>B.2　R1 称重读数</h3>
+<table>
+<tr><th>元素</th><th>规范</th></tr>
+<tr><td>位置</td><td>贴近 3D 场景里的秤（秤的上方或旁边），不要孤立地放在屏幕角落。</td></tr>
+<tr><td>格式</td><td>「面粉 85.0 / 120 g」——当前值 / 目标值 + 单位。保留 1 位小数。</td></tr>
+<tr><td>字号</td><td>读数用较大字号（建议 ≥ 18px），目标值可略小。</td></tr>
+<tr><td>颜色</td><td>未达标用中性色；达标用绿色系；超差用警示色（沿用主题现有色）。</td></tr>
+<tr><td>变化</td><td>数值随加入量实时变化；变化时可有轻微数字滚动或高亮，但不做夸张动效。</td></tr>
+<tr><td>R3 联动</td><td>磕鸡蛋时读数也要变（单枚 50g），与磕蛋动作同步。</td></tr>
+</table>
+
+<h2 class="pagebreak">附录 C　给 Codex 的首条指令</h2>
+<p>把下面内容整段粘贴给 Codex。项目仍选「优化蛋糕项目」，模型 GPT-6.1 Sol 高。</p>
+
+<pre>请先完整阅读 docs/玩法手感与视觉细节修复-第二轮-Codex执行说明.html（配套 PDF 同名），按 §2 协议复述范围后再动手。
+
+【范围】第二轮 14 项：R1 称重读数、R2 N12 方案 B 落地并降饱和、R3 拿鸡蛋动作与磕蛋读数、R4 搅动渐变、R5 移除突兀刮刀、R6 烤箱灯光渐变、R7 翻蛋糕穿模、R8 切片下层可见时序与光影、R9 刮奶油视角闪、R10 盖层小料穿模、R11 连续挤花、R12 祝福消失、R13 出品双按钮。R14 奶龙玩偶由 WorkBuddy 侧自办，不归你做。
+
+【推进方式】逐项交付制。每完成一项就停下、按 §9 出报告，不要自动进入下一项。我会逐项审核：复跑你声称的脚本、看截图、核对「仅本轮改动」的 diff，通过后我再发「继续 Rx」。
+
+【第一轮已确认、仍然有效的授权】
+- 模型档位 GPT-6.1 Sol 高。
+- R1–R16 成果与 kitchen-kit.glb.br 加载链不动（清单见 §1.1）。
+- 取证类项：结论与文档假说一致就直接修；推翻假说按新结论修并写明原因。
+- 不要为方案本身再问我一次，指的是不需要停下等批准，不是让你连跑。
+
+【本轮特别要求】
+1. 每一项都必须有实际画面截图作为验收证据，不能只靠对象显隐或计数断言。第一轮 N6 弹窗被 canvas 遮挡、专项 12 项全绿，就是靠看图才发现的。
+2. 任何会进入厨房页的脚本必须先备份当次真实存档，finally 恢复并逐项核对。第一轮有探针未备份，把用户存档从 Lv.5/4472 金币覆盖成了 Lv.2/795 金币。
+3. 每项必须存基线哈希并输出「仅本轮改动」的 diff（格式参照 build/n1-20261206/review-assembly.diff），不要用 git diff 全文——分支有大量未提交改动，第一轮已因此误判过一次。
+4. 不要改存档键结构、AppID、PITCH_MIN/PITCH_MAX、视角限位、灯光数量、商品键与购买状态语义。
+5. 不要 commit、push、上传、发布。
+6. 不要改既有断言（两套门禁脚本与第一轮 10 个专项脚本）。
+
+【硬指标】audit-final-look 13/13、verify-kitchen-regressions 40/40、第一轮 10 个专项不回退、厨房分包与主包各 < 2048KB、默认全场景 draw call ≤ 100、新增实时灯 0、新增实时阴影 0（R8 的阴影必须用贴图或顶点色实现）。
+
+【本轮预计体积】约 +10KB（明细见 §8）。厨房分包现 1905KB、余 143KB。R8 若需新贴图，单独报压缩后体积再落盘，预算 ≤ 10KB。
+
+【R2 需要用户拍板】饱和度是主观项。按文档建议值 [1.14, 0.95, 0.78] 落地后，出「降饱和前 / 建议值 / 更低值」三张并排图，停下让用户选，不要自己反复试到满意为止。
+
+先读文档，然后复述范围并列出每项的定位假设（文件 + 行号），等我确认后从 R1 开始。</pre>
+
+<h2>附录 D　本轮参考图清单</h2>
+<p class="small">均已归档到 <code>docs/ref/r2-20261207/</code>。</p>
+<table>
+<tr><th>文件</th><th>对应项</th><th>内容</th></tr>
+<tr><td><code>p1-scale.png</code></td><td>R1</td><td>秤与碗的近景（145×142），读数区不在画面内</td></tr>
+<tr><td><code>p3-eggs.jpg</code></td><td>R3</td><td>称料界面：鸡蛋 4 枚按钮、「加一枚鸡蛋」、底部提示「称 3/5·备料完成…」</td></tr>
+<tr><td><code>p4-egg-yolk-stir.png</code></td><td>R4</td><td>碗里黄色蛋黄糊 + 手动打蛋器</td></tr>
+<tr><td><code>p5a-foreign-tool.png</code></td><td>R5</td><td>碗里白色奶油状物 + 突兀的硅胶刮刀</td></tr>
+<tr><td><code>p5b-foreign-tool2.png</code></td><td>R5</td><td>同一刮刀在另一画面（碗边视角），进度 27%</td></tr>
+<tr><td><code>p9-scrape-view.png</code></td><td>R9</td><td>抹面阶段，裱花袋在蛋糕上方</td></tr>
+<tr><td><code>p10-layer-topping.png</code></td><td>R10</td><td>盖层后蓝莓小料在蛋糕上，底部文字「外层抹面」「切开植物奶油」</td></tr>
+<tr><td><code>p11-pipe-continuous.png</code></td><td>R11</td><td>挤花阶段，提示「这里有些挤，试试旁边或撤销上一件」</td></tr>
+<tr><td><code>p12-writing-vanish.jpg</code></td><td>R12</td><td>成品蛋糕，裱花袋还在画面里</td></tr>
+<tr><td><code>p14-nailong-ref.webp</code></td><td>R14</td><td>奶龙玩偶参考图（1079×1919）：双臂上举、圆肚皮、绿眼、单脚站立</td></tr>
+</table>
+
+<hr>
+<p class="small">文档结束。本轮只出文档、未改任何业务代码。参考图已归档到 <code>docs/ref/r2-20261207/</code>。</p>
+
+</body>
+</html>

@@ -7,7 +7,6 @@ Page({
     level: 1,
     completedOrders: 0,
     totalCakes: 0, averageScore: '暂无', shopRating: '暂无', ratingCount: 0,
-    version: '',
     starterRewardNotice: false
   },
 
@@ -30,8 +29,7 @@ Page({
       totalCakes: Math.max(save.totalCakes || 0, save.completedOrders || 0),
       ratingCount: save.ratingCount || 0,
       averageScore: save.ratingCount ? (save.totalScore / save.ratingCount).toFixed(1) : '暂无',
-      shopRating: save.ratingCount ? (save.totalScore / save.ratingCount / 20).toFixed(2) : '暂无',
-      version: (app.globalData && app.globalData.version) || ''
+      shopRating: save.ratingCount ? (save.totalScore / save.ratingCount / 20).toFixed(2) : '暂无'
     })
     clearTimeout(this.rewardTimer)
     if (notice.show) this.rewardTimer = setTimeout(() => this.onDismissReward(), 4500)

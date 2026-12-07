@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>裱花袋 · 墙角踢脚线 · 门槛 · 装饰画 · 三角旗 · 交给 Codex 的执行说明</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei","PingFang SC",sans-serif; color:#2a211c; font-size:10.5pt; line-height:1.65; margin:0; background:#fff; }
+  h1 { font-size:22pt; margin:0 0 4px; letter-spacing:-.5px; }
+  h2 { font-size:14pt; margin:24px 0 10px; padding-bottom:6px; border-bottom:2px solid #8B5E3C; color:#5a3722; }
+  h3 { font-size:11.5pt; margin:14px 0 6px; color:#7a4a2a; }
+  p { margin:6px 0; }
+  .cover { padding:26px 0 6px; }
+  .kicker { font-size:9.5pt; letter-spacing:2px; color:#b08a4e; text-transform:uppercase; }
+  .sub { color:#6b5a4e; font-size:11pt; margin-top:6px; }
+  .meta { margin-top:12px; font-size:9.5pt; color:#7a6a5c; }
+  .rule { height:3px; background:linear-gradient(90deg,#8B5E3C,#d9b382,#fff); margin:16px 0; }
+  table { width:100%; border-collapse:collapse; margin:8px 0 14px; font-size:9.5pt; }
+  th,td { border:1px solid #e2d6c8; padding:6px 8px; vertical-align:top; }
+  th { background:#f6eee2; color:#5a3722; font-weight:600; text-align:left; }
+  tr:nth-child(even) td { background:#fbf8f3; }
+  code,pre { font-family:Consolas,"Courier New",monospace; }
+  code { background:#f4ece0; padding:1px 4px; border-radius:3px; font-size:9pt; }
+  pre { background:#2c211b; color:#f3e6d4; padding:10px 12px; border-radius:6px; font-size:8.5pt; line-height:1.5; white-space:pre-wrap; }
+  .warn { border-left:4px solid #c0392b; background:#fdf3f1; padding:10px 12px; margin:12px 0; }
+  .note { border-left:4px solid #b08a4e; background:#fbf6ec; padding:10px 12px; margin:12px 0; }
+  .quote { border:1px solid #d8c9b4; background:#fcfaf6; padding:10px 12px; margin:10px 0; font-size:9.5pt; line-height:1.68; }
+  h4 { font-size:10.5pt; margin:10px 0 4px; color:#5a3a22; }
+  .figrow { display:flex; gap:12px; margin:10px 0 6px; flex-wrap:wrap; }
+  .fig { flex:1; min-width:200px; }
+  .fig img { width:100%; border-radius:6px; border:1px solid #e2d6c8; display:block; }
+  .cap { font-size:8.5pt; color:#7a6a5c; margin-top:4px; }
+  ul,ol { margin:6px 0 10px 18px; padding:0; }
+  li { margin:3px 0; }
+  .pb { page-break-before:always; }
+  .out { color:#9a8b7d; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="kicker">Handoff · v1.0 · 2026-12-05（接续 R5-R9 全部完成 · 玩法与环境细节修复 · 执行协议）</div>
+  <h1>裱花袋 · 墙角踢脚线 · 门槛 · 装饰画 · 三角旗</h1>
+  <div class="sub">范围 7 项（R10–R16）· 玩法 bug 2 项 + 环境细节 5 项 · 先取证后修复</div>
+  <div class="meta">项目：手作蛋糕坊（微信小程序 · three.js r160）　当前版本 0.4.8　厨房分包约 2021KB / 2048KB（余 ~27KB，R16 新贴图前先按 §6 评估）</div>
+  <div class="rule"></div>
+
+  <div class="warn">
+    <b>执行边界（先读这条）</b><br>
+    上一轮 R5–R9 已全部完成验收（房梁木纹 / 吊顶配色 / 体积腾挪 / 面包 8 类 / 甜品柜 / 代码精简），<b>本轮不动它们的成果</b>：梁与吊顶材质、面包柜与甜品柜、墙面主色调、R9 重构后的代码结构。<br>
+    本轮<b>只做这 7 项</b>：<br>
+    <b>R10</b> 组装流程切片第二步（fill1Pipe）有时不显示裱花袋 —— 玩法 bug；<br>
+    <b>R11</b> 裱花袋挤花时容易与蛋糕穿模 —— 检查修复；<br>
+    <b>R12</b> 左墙与正面墙交角处显示异常（贴图接缝/光斑断裂，见 §1 图①）—— 取证修复；<br>
+    <b>R13</b> 部分墙底部缺踢脚线（对比 §1 图②缺 / 图③有）—— 统一补齐；<br>
+    <b>R14</b> 门框底下那条更深的门槛横条难看 —— 去掉（见 §1 图④ 红圈）；<br>
+    <b>R15</b> 装饰画只能在小范围挪动、判定不精准 —— 改为可挪到四周各墙 + 新增全局中间视角；<br>
+    <b>R16</b> 三角旗子用 GPT 聊天页生图重建（现有为纯几何拼色，观感不佳）。<br>
+    <b>其余一切不动</b>：相机既有限位逻辑、灯光数量、玩法步骤顺序、存档键、面包/甜品柜、梁吊顶、绿植。<br>
+    <b>证据要求</b>：R10/R11/R12 先取证定位再修复；每项交付截图 + 数值；不接受"已改好"。
+  </div>
+</div>
+
+<h2>0　阅读与执行协议（动手前必须完成）</h2>
+<div class="warn">
+<ol style="margin:6px 0 0">
+  <li><b>先完整读完 0–7 全部章节</b>。</li>
+  <li>读完后<b>先不要改任何文件</b>，只回复：① 范围复述（7 项 + 不动清单）② 分步计划（建议顺序 R10→R11→R14→R13→R12→R15→R16，玩法 bug 优先）③ 每项初步定位假设 ④ 最多 3 条缺信息问题。</li>
+  <li>R10/R11/R12 每项<b>取证完成、拿到定位结论后停下报告</b>，等确认修复方式再动代码；R13/R14 方案明确可直接做，做完给证据。</li>
+  <li>每完成一项按 §7 回报，一次一项。</li>
+  <li>文档没写到的情况：<b>停下来问</b>。不许"顺手优化"范围外的东西。</li>
+  <li>不许改存档键、玩法步骤顺序、相机限位逻辑、灯光数量；不发布、不上传、不 commit。</li>
+</ol>
+</div>
+
+<h2>1　用户标注与现状（已核实的代码位置）</h2>
+<div class="figrow">
+  <div class="fig"><img src="ref/fix-r12-corner.png" alt="图1"><div class="cap">图① R12：左墙与正面墙交角——角部有竖向明暗断裂（光斑/贴图在墙角处不连续）</div></div>
+  <div class="fig"><img src="ref/fix-r13-missing-skirt.png" alt="图2"><div class="cap">图② R13：该墙底部<b>没有</b>踢脚线，墙与地板直接相接，突兀</div></div>
+  <div class="fig"><img src="ref/fix-r13-skirt-reference.png" alt="图3"><div class="cap">图③ R13 参考基准：其他墙底部已有深棕踢脚线（沿墙脚连续）</div></div>
+  <div class="fig"><img src="ref/fix-r14-door-sill.png" alt="图4"><div class="cap">图④ R14：门框底下一条<b>更深的横条</b>（红圈），用户要求去掉</div></div>
+</div>
+
+<table>
+  <tr><th style="width:22%">对象</th><th>现状（已核实）</th></tr>
+  <tr><td>门槛 door-sill</td><td><code>bakery-room.js:174-181</code>：<code>BoxGeometry(1.86,0.035,0.07)</code>，颜色 <code>0x6b4523</code>（比踢脚线深），注释说明当初为收门贴图底部硬边而加</td></tr>
+  <tr><td>踢脚线</td><td>四面墙未统一——部分墙有（截图③），部分墙缺失（截图②）；代码中无统一 skirting 构建，需取证各墙现状</td></tr>
+  <tr><td>三角旗 bunting</td><td><code>scene-decor.js:107-125</code>：Group + 线绳 + 纯色三角几何拼成，挂置物架上方 (0,2.38,-1.44)；无贴图</td></tr>
+  <tr><td>装饰画 wallArt</td><td><code>scene-decor.js:16-18, 48+</code>（artFrame 构建，bakery-art / cat-close / cat-lounge 三幅）；拖拽判定逻辑在 decor 拖拽处理中（需取证），现状：仅小范围挪动、判定不精准</td></tr>
+  <tr><td>裱花袋</td><td><code>scene-kitchen.js:91+</code>（Lathe 轮廓）；<code>finishing.js:156-179</code>（setBagPressure、显示/隐藏）；组装阶段夹心挤花 <code>fill1Pipe / fill2Pipe</code>（kitchen.js:66-67, 115）</td></tr>
+  <tr><td>厨房分包体积</td><td>约 2021KB / 2048KB（余 ~27KB）。R16 新贴图前先按 §6 评估（压缩或复用已有图集空间）</td></tr>
+</table>
+
+<h2>2　范围（严格按这张表）</h2>
+<table>
+  <tr><th style="width:26%">对象</th><th style="width:10%">在范围内</th><th>说明</th></tr>
+  <tr><td>fill1Pipe/fill2Pipe 裱花袋显隐</td><td><b>是（R10）</b></td><td>修复"有时不显示"，找出条件竞争/状态残留根因</td></tr>
+  <tr><td>挤花穿模</td><td><b>是（R11）</b></td><td>裱花袋与蛋糕/转盘的碰撞穿插，检查 + 修复</td></tr>
+  <tr><td>墙角显示异常</td><td><b>是（R12）</b></td><td>图① 交角竖向断裂；取证定位（光斑平面/墙贴图 UV/法线）后修复</td></tr>
+  <tr><td>踢脚线统一</td><td><b>是（R13）</b></td><td>按图③基准补齐缺失墙的踢脚线，颜色/高度与已有的一致</td></tr>
+  <tr><td>门底门槛</td><td><b>是（R14）</b></td><td>去掉 door-sill；若去后门贴图底部露硬边，改用与踢脚线同色同高的连续墙脚段收边（视觉上不再是深色横条），二选一给对比截图</td></tr>
+  <tr><td>装饰画拖拽</td><td><b>是（R15）</b></td><td>可拖到四周各墙（左/右/前/后墙有效区域），判定精准；新增"全局中间视角"按钮或手势，方便跨墙挪动</td></tr>
+  <tr><td>三角旗重建</td><td><b>是（R16）</b></td><td>GPT 聊天页生图：旗串贴图（透明底），替换纯色几何；绳子保留或并入贴图</td></tr>
+  <tr class="out"><td>梁/吊顶/两柜/绿植/墙面主色</td><td>否</td><td>R5-R8 成果不动</td></tr>
+  <tr class="out"><td>玩法步骤顺序 / 存档键 / 相机限位 / 灯光数量</td><td>否</td><td>任何情况下不改</td></tr>
+</table>
+
+<h2>3　R10/R11 取证纪律（玩法 bug，照 R3 成功流程）</h2>
+<h3>3.1 R10 · 裱花袋有时不显示</h3>
+<ol>
+  <li>读 <code>assembly.js</code>（组装阶段）与 <code>finishing.js:156-179</code> 的 bag 显隐路径，列出所有 <code>visible</code> 赋值点与触发条件，输出 <code>build/r10-bag-visibility-map.json</code>。</li>
+  <li>自动化跑组装流程（slice → fill1Pipe）多次（≥10 次循环），记录每次进入 fill1Pipe 时 bag.visible 与 bag.position，输出 <code>build/r10-flake-log.json</code>，找出"不显示"的复现条件（怀疑方向：上一相位 hide 后未复位、phase 切换竞态、bagHome 状态残留、异步回调时序）。</li>
+  <li>锁定唯一根因后停下报告，等确认修复方式。</li>
+</ol>
+<h3>3.2 R11 · 挤花穿模</h3>
+<ol>
+  <li>挤花相位（finishing.js pipe）截取裱花袋与蛋糕的包围盒交叠帧，输出 <code>build/r11-clip-evidence.json</code>（袋尖/袋身进入蛋糕几何的深度与相位）。</li>
+  <li>定位：袋的落点高度/挤压行程 vs 蛋糕顶面高度、frontClearance 判定（finishing.js:99-101）是否覆盖穿模区间。</li>
+  <li>修复候选（取证后选）：a) 抬高袋停位 + 缩短挤压行程；b) 挤压相位时袋沿挤出方向后退补偿；c) 视觉裁剪（袋尖到达奶油面即停）。要求挤花观感（奶油从袋口挤出）不破坏。停下报告等确认。</li>
+</ol>
+<h3>3.3 R12 · 墙角断裂取证</h3>
+<ol>
+  <li>对图① 交角区域 raycast + 材质排查：命中的是墙面贴图、sun 相关光斑平面、还是墙贴图 UV 接缝；输出 <code>build/r12-corner-raycast.json</code>。</li>
+  <li>对照实验：逐个隐藏嫌疑对象截图，锁定唯一成因（怀疑方向：光斑平面跨墙角、两墙贴图 UV 不连续、光照烘焙差异）。</li>
+  <li>停下报告等确认修复方式。</li>
+</ol>
+
+<h2>4　R13–R16 施工要求</h2>
+<h3>4.1 R13 · 踢脚线统一</h3>
+<ul>
+  <li>先盘点四面墙现状（哪几面有、颜色/高度/截面），输出 <code>build/r13-skirt-inventory.json</code>；以已有踢脚线（图③）为准：同色、同高、同出墙厚度。</li>
+  <li>补齐缺失墙；转角处相接自然（连续或 45° 拼角，不重叠穿插）；不遮门框与已有物件。</li>
+  <li>验收：四墙墙脚截图（每面一张）+ 默认机位；与新参考图③观感一致。</li>
+</ul>
+<h3>4.2 R14 · 门底门槛去掉</h3>
+<ul>
+  <li>删除/移除 door-sill 后，近景截图检查门贴图底部：若硬边不明显即完成；若露出生硬切边，改用"与踢脚线同色同高的连续墙脚段"收边（同 R13 材质），与原深色门槛对比截图二选一，停下等用户选。</li>
+</ul>
+<h3>4.3 R15 · 装饰画全墙拖拽 + 全局中间视角</h3>
+<ul>
+  <li>目标交互：装饰画可从当前墙拖到<b>左/右/前/后任一墙</b>的有效区域，落点判定精准（吸附墙面、不悬空、不穿柜/架/画框重叠无硬限制但需防明显穿模）。</li>
+  <li>实现方向（可调整）：拖拽中按射线与四墙内表面求交，实时切换挂靠墙与法线朝向；判定容差收紧到"手指/指针落点即画心"，替代现有小范围偏移判定。</li>
+  <li>新增"全局中间视角"：一键（UI 按钮，位置与现有 UI 风格一致）切到能同时看到多面墙的广角中间机位（只动相机姿态，不改限位常量），再点返回原视角；方便跨墙挪动画。</li>
+  <li>位置持久化沿用现有存档机制（不新增存档键，扩展现有装饰位置结构需兼容旧档）。</li>
+  <li>验收：跨墙拖拽全程录屏帧或连续截图 ×3（左→右、右→前、前→左）；旧档兼容验证（旧位置读取不报错）；三幅画都可挪。</li>
+</ul>
+<h3>4.4 R16 · 三角旗生图重建</h3>
+<ul>
+  <li>生图流程（用户在 GPT 聊天页）：Codex 出提示词后停下等图。要素——横向长条透明底 PNG（建议 1024×256 或 2:1），温暖手绘绘本风与全套参考同族；一串三角旗 8~10 面，旗面柔和暖色系（奶油白/草莓粉/抹茶绿/暖黄交替），旗面可有小图案（圆点/小爱心/小星星，低密度）；旗串自然下垂的弧线形态直接画在图里；绳与旗一体；背景 alpha=0；无文字水印。</li>
+  <li>原图放 docs/ref/（<b>小程序目录外</b>），命名 bunting-raw.png；Codex 压成 webp（预算 ≤40KiB，净增口径）替换现有纯色几何旗；保留挂点 (0,2.38,-1.44) 与下垂弧度。</li>
+  <li>验收：挂装近景 + 默认机位截图；旗面图案清晰、透明边缘干净、下垂自然。</li>
+</ul>
+
+<h2>5　行业硬指标（沿用既有口径）</h2>
+<table>
+  <tr><th style="width:40%">指标</th><th>要求</th></tr>
+  <tr><td>审核 / 回归</td><td>audit-final-look 13/13、verify-kitchen-regressions 40/40；R15 需先确认这 40 项不含与"画固定位置"相关的断言，若有需同步更新断言（如实记录）</td></tr>
+  <tr><td>厨房分包体积</td><td>&lt;2048KB 硬红线；R16 新贴图前按 §6 评估余量</td></tr>
+  <tr><td>新增实时灯</td><td>0</td></tr>
+  <tr><td>draw call</td><td>三角旗替换后 ≤2；装饰画沿用现状；全场景默认视角 ≤100</td></tr>
+  <tr><td>玩法</td><td>R10/R11 修复不得改变步骤顺序、判定阈值语义、存档键；评分与金币逻辑不动</td></tr>
+  <tr class="out"><td>禁止</td><td>改相机限位常量 / 灯光数量 / 存档键结构；动 GLB 文件；本界面生图；发布 / 上传 / commit</td></tr>
+</table>
+
+<h2>6　体积评估（R16 前置）</h2>
+<div class="note">
+当前余量约 27KB，R16 新贴图预算 ≤40KiB <b>不够直接放</b>。先从现有大文件再挤：reference-plant-v2（72KB，q 再降预期 →58KB）、floor-wood（16KB）、mat-wood（19KB）等小幅压缩预计腾出 20~30KB（压缩后逐张比对截图）；或评估把三角旗贴图并入现有图集空格。选定的方案先报数字，等我确认再动手。
+</div>
+
+<h2>7　回报格式（每项必用）</h2>
+<pre>【R?? 完成】
+改动文件：
+- path/to/file.js（改了什么）
+截图：
+- build/r??-xxx.png（说明每张看什么）
+数值证据：
+- （取证数据 / 前后对比 / draw call / 体积，逐项列）
+与文档偏差：
+- （无就写"无"）
+下一步：
+- （等确认 / 进 R??）</pre>
+
+<div class="note">
+<b>给 Codex 的首条指令（可直接粘贴）：</b><br>
+请先完整阅读 docs/修复-裱花袋墙角踢脚线门槛装饰画三角旗-Codex执行说明.html 全文，然后按 §0 协议回复：范围复述（7 项 + 不动清单）、分步计划（R10→R11→R14→R13→R12→R15→R16）、每项初步定位假设、最多 3 条缺信息问题。先不要改任何文件。R5-R9 成果（梁吊顶/两柜/墙面主色/R9 重构结构）不动。上一轮 R4（桌角楔形）仍未执行，本轮不含它，不要顺手处理。
+</div>
+
+</body>
+</html>

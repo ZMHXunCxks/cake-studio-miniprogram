@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>玩法与试摆体验修复 · 交给 Codex 的执行说明</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.65; color: #1f1a17; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 6px; color: #3b2416; }
+  h2 { font-size: 14pt; margin: 22px 0 8px; padding: 6px 10px; background: #3b2416; color: #fff; border-radius: 4px; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 16px 0 6px; color: #6e2c0b; page-break-after: avoid; }
+  h4 { font-size: 10.5pt; margin: 12px 0 4px; color: #4a2a18; }
+  p { margin: 6px 0; }
+  ul, ol { margin: 6px 0 6px 20px; padding: 0; }
+  li { margin: 3px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9.5pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #c9b8a8; padding: 5px 7px; vertical-align: top; text-align: left; }
+  th { background: #f1e4ce; color: #3b2416; font-weight: 700; }
+  code { font-family: Consolas, "Courier New", monospace; background: #f6efe4; padding: 1px 4px; border-radius: 3px; font-size: 9.5pt; }
+  pre { background: #f6efe4; border-left: 3px solid #b5714a; padding: 8px 10px; margin: 8px 0; font-family: Consolas, monospace; font-size: 9pt; line-height: 1.5; white-space: pre-wrap; page-break-inside: avoid; }
+  .meta { color: #6b5a4d; font-size: 9.5pt; border-bottom: 2px solid #3b2416; padding-bottom: 8px; margin-bottom: 12px; }
+  .scope { background: #fdf6ea; border: 1px solid #d9c2a3; border-radius: 6px; padding: 10px 14px; margin: 10px 0; }
+  .warn { background: #fff3e0; border-left: 4px solid #c97c54; padding: 8px 12px; margin: 8px 0; }
+  .stop { background: #fdecea; border-left: 4px solid #a92f43; padding: 8px 12px; margin: 8px 0; }
+  .ok { background: #eef6ec; border-left: 4px solid #6b8f5e; padding: 8px 12px; margin: 8px 0; }
+  .tag { display: inline-block; background: #6e2c0b; color: #fff; border-radius: 3px; padding: 0 6px; font-size: 9pt; margin-right: 4px; }
+  .tag-p0 { background: #a92f43; }
+  .tag-p1 { background: #c97c54; }
+  .tag-p2 { background: #8f7a5e; }
+  .pagebreak { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>玩法与试摆体验修复 · 交给 Codex 的执行说明</h1>
+<div class="meta">
+  Handoff · v1.0 · 2026-12-06（接续 R10–R16 全部完成 · 玩法手感 + 试摆交互 + 工艺补全 + 体积优化）<br>
+  项目：手作蛋糕坊（微信小程序 · three.js r160）　当前版本 <code>0.4.8</code>　厨房分包本地 1843KB / 2048KB（余 205KB），预览打包实测 1348KB<br>
+  AppID <code>wx72d7cc5bfc760032</code>　模型读取已改为 <code>kitchen-kit.glb.br</code> + <code>readCompressedFile</code>
+</div>
+
+<div class="scope">
+  <strong>范围 13 项（N1–N13）</strong>：玩法手感 4 项（N1 切痕、N2 饼干碎、N3 盖层消失、N5 裱花袋穿模）· 视角与试摆 3 项（N4 全屋全景、N8 试夹心不一致、N10 试摆拖拽与全景）· 交互与文案 3 项（N6 完成弹窗、N9 果酱建模、N11 主页文案）· 工艺与优化 3 项（N7 工艺补全、N12 天花板审美、N13 代码与体积优化）
+</div>
+
+<h2>执行边界（先读这条）</h2>
+
+<p>上一轮 <strong>R1–R16 已全部完成并验收</strong>，本轮<strong>不动它们的成果</strong>：</p>
+<ul>
+  <li>梁与吊顶材质（R5/R6 定稿的 D 候选吊顶配色）、面包柜与甜品柜（R7/R8）、墙面主色与图集</li>
+  <li>三角旗贴图（R16 定稿：<code>bunting.webp</code> 768×174 q66，挂点 (0, 2.38, -1.44)，宽 0.84m）</li>
+  <li>装饰画四墙拖拽与全局中间视角（R15）</li>
+  <li>R9 重构后的代码结构、<code>.glb.br</code> 模型读取与 <code>packOptions.include</code> 纳包配置</li>
+  <li>试摆页与厨房的 7 项同步（材质统一 / 前缘收口 / 货架标签 / 环境反射 / 桌面窗光斑 / 墙面暖光 / 绿植）</li>
+</ul>
+
+<p>本轮<strong>只做这 13 项</strong>。允许使用：<strong>Codex 聊天页生图</strong>、<strong>Blender 建模</strong>（导出 GLB 或回传程序化参数）。</p>
+
+<div class="stop">
+<strong>任何情况下禁止</strong>：改存档键结构、改 AppID、改相机限位常量（PITCH_MIN / PITCH_MAX / 水平 ±109°）、改灯光数量、动 <code>kitchen-kit.glb.br</code>、发布 / 上传 / commit。玩法步骤顺序的变更只允许按 §4.7 的方案进行，且必须处理旧存档兼容。
+</div>
+
+<p><strong>证据要求</strong>：每项交付截图 + 数值；N3 / N5 / N8 先取证定位再修复；不接受「已改好」这类文字结论。</p>
+
+<h2>0　阅读与执行协议（动手前必须完成）</h2>
+
+<ol>
+  <li><strong>先完整读完 0–8 全部章节</strong>，尤其 §3 取证纪律与附录 A–D。</li>
+  <li>读完后<strong>先不要改任何文件</strong>，只回复：① 范围复述（13 项 + 不动清单）② 分步计划（建议顺序 N1→N11→N4→N10→N2→N9→N6→N8→N3→N5→N12→N7→N13，文案与低风险项优先，取证项后置）③ 每项初步定位假设 ④ 最多 3 条缺信息问题。</li>
+  <li><strong>N3 / N5 / N8 每项取证完成、拿到定位结论后停下报告</strong>，等确认修复方式再动代码。</li>
+  <li>N2 / N9 涉及生图与建模：先出提示词停下等图，拿到原图后再接入。</li>
+  <li>每完成一项按 §7 回报，<strong>一次一项</strong>。</li>
+  <li>文档没写到的情况：<strong>停下来问</strong>。不许「顺手优化」范围外的东西。</li>
+</ol>
+
+<h2>1　现状与用户标注（已核实的代码位置）</h2>
+
+<table>
+<thead><tr><th style="width:7%">编号</th><th style="width:20%">对象</th><th style="width:45%">现状（已核实）</th><th style="width:28%">代码位置</th></tr></thead>
+<tbody>
+<tr><td>N1</td><td>切片切痕</td><td>切片进度只有两态：<code>sliceCount</code> 为 0（整块）或 1（已切第一刀）。<code>count===1</code> 时直接隐藏 <code>sponge</code>、显示 <code>remainder</code> 与 <code>slices[2]</code> 并把切片挪到 (.34, ., .30)。<strong>下刀过程中没有任何刀痕或切口反馈</strong>，切完才「啪」一下变成分开的两块。</td><td><code>kitchen.js:1443-1450</code>（恢复逻辑）<br><code>kitchen.js:178</code>（<code>sliceCount</code>）<br><code>kitchen.js:446</code>（<code>sliceAnims</code>）</td></tr>
+<tr><td>N2</td><td>可可饼干碎</td><td>模型为两片 <code>CylinderGeometry(.013,.013,.003,24)</code> 深色圆片（<code>0x382b26</code>）夹一层浅色（<code>0xffead2</code>）+ 8 个 <code>InstancedMesh</code> 小球点。<strong>直径 2.6cm 的深色圆饼</strong>，远看就是一团黑；形状是规则圆片，看不出「碎」。</td><td><code>core/fruit-models.js:287-308</code>（<code>cookie()</code>）<br><code>core/fruit-models.js:339</code>（分发）<br><code>core/catalog.js:16</code>（商品定义）</td></tr>
+<tr><td>N3</td><td>盖层后夹心物消失</td><td>抹面阶段放完可可饼干碎后，把下一层蛋糕片盖上去时，<strong>刚放的东西容易消失</strong>。当前有 <code>layerBusy</code> 守卫（提示「蛋糕片正在落位，请稍后再挤奶油」），但未见对已放置装饰物的持久化处理。夹心层结构为 <code>fillings = [makeFilling(slices[0]), makeFilling(slices[1])]</code>，每层含 ridge / smooth / fruits / seam 四个子对象。</td><td><code>kitchen.js:1656</code>（<code>layerBusy</code> 守卫）<br><code>core/scene-kitchen.js:675</code>（<code>fillings</code>）<br><code>core/scene-kitchen.js:652-670</code>（ridge/smooth/fruits/seam）</td></tr>
+<tr><td>N4</td><td>全屋全景视角</td><td>厨房视角面板有 5 个预设：全景 / 正面 / 左侧 / 右侧 / 顶面。用户指出「全景」只覆盖<strong>桌面</strong>，<strong>缺少整个屋子的全景</strong>。</td><td><code>kitchen.wxml:53-57</code>（预设按钮）<br><code>kitchen.js:843-844</code>（<code>frameWork</code> 的 span / phi）</td></tr>
+<tr><td>N5</td><td>裱花袋穿模</td><td>用户截图（裱花袋与蛋糕顶面接触处红圈）：<strong>袋身下部与奶油面/蛋糕顶面发生穿插</strong>。R11 曾做 26+6 组试验共 165 帧未复现，结论为「金属嘴 0 接触，袋嘴开口中心仅 0.5~0.8mm 贴奶油」，当时的判定是「挤花自然状态」。<strong>本次用户给出明确截图，需按新证据重新取证。</strong></td><td><code>core/scene-kitchen.js:91+</code>（bag Lathe）<br><code>finishing.js:156-179</code>（<code>setBagPressure</code>、显隐）<br><code>finishing.js:99-101</code>（<code>frontClearance</code>）</td></tr>
+<tr><td>N6</td><td>完成弹窗</td><td><code>result</code> 阶段已有结果面板：分数、星级、本单金币、累计金币、升级提示。<strong>没有「恭喜」弹窗，也没有可关闭后欣赏蛋糕的交互</strong>——面板常驻，挡住成品。</td><td><code>kitchen.wxml:342-349</code>（result 面板）<br><code>kitchen.js:68</code>（<code>result: '交单'</code>）</td></tr>
+<tr><td>N7</td><td>工艺流程补全</td><td>现有 23 个 phase：<code>weigh → separate → yolkMix → whip → foldReady/fold → bake/baking → nozzlePlace/nozzleScrew → slice → fill1Pipe/Spread/Fruit → fill2Pipe/Spread/Fruit → coatPipe/coatSpread → pipe → deco → write → result</code>。配方只有 4 种材料：<strong>面粉 120g / 牛奶 60g / 玉米油 40g / 鸡蛋 4 枚</strong>。<strong>完全没有糖</strong>。详见附录 D。</td><td><code>kitchen.js:36-41</code>（<code>RECIPE</code>）<br><code>kitchen.js:80-83</code>（<code>VALID_PHASES</code>）<br><code>kitchen.js:112-116</code>（阶段分组）</td></tr>
+<tr><td>N8</td><td>试夹心与实机不一致</td><td>试摆页「试夹心」用 <code>configureCake()</code>：<code>slice.visible = !layer || index === 0</code>（只留最底一片）+ <code>fillings[0].smooth.visible = layer</code>。实机蛋糕是三层胚 + 两层夹心 + 外层抹面，<strong>试夹心画面只有一片裸胚 + 一层夹心</strong>，与实机形态差别明显。</td><td><code>preview.js:117-130</code>（<code>configureCake</code>）<br><code>core/scene-kitchen.js:630-675</code>（三层结构）</td></tr>
+<tr><td>N9</td><td>草莓果酱建模</td><td>模型为 <code>SphereGeometry(.017,28,16)</code> 压扁（<code>scale(1,.25,.82)</code>）+ 13 个果粒小球。<strong>外观是一颗扁圆糖果</strong>，不是「一摊果酱」。用户要求：做成<strong>可重复放</strong>，或<strong>重建成一摊草莓酱</strong>的形态。</td><td><code>core/fruit-models.js:322-336</code>（jam 分支）<br><code>core/catalog.js:11</code>（商品定义）</td></tr>
+<tr><td>N10</td><td>试摆拖拽与全景</td><td>试摆页 <code>onTouchStart / onTouchMove</code> <strong>只有视角旋转</strong>，没有任何装饰画拖拽（厨房有 <code>decorPlace</code> 手势，试摆没有）。视角预设有 正面/左侧/右侧/全景(wide)/顶面，<strong>缺室内完全全景</strong>。用户要求：可挪动试摆的画；加室内完全全景；<strong>挪到画面边缘可自动转动画面</strong>；<strong>点击挪位置时可选择放大/缩小画面</strong>。</td><td><code>preview.js:257-303</code>（触摸处理）<br><code>preview.js:164-176</code>（<code>onPresetView</code>）<br><code>preview.js:197-202</code>（<code>onToggleArt</code>）</td></tr>
+<tr><td>N11</td><td>主页文案</td><td>首页底部有一行：<code>进度自动保存 · 本地单机 · v0.4.8</code>。用户要求<strong>整行去掉</strong>。</td><td><code>pages/home/home.wxml:24</code><br><code>pages/home/home.js:34</code>（version 取值）</td></tr>
+<tr><td>N12</td><td>天花板审美</td><td>吊顶为 <code>plane('ceiling')</code> + 木纹 UV（按 512px/m 重投影）+ <code>ceiling-board-seams</code> 板缝 + 3 根梁（<code>BoxGeometry(0.22, 0.075, depth)</code>，y 2.775，材质 <code>0xd8c1aa</code>）+ 四面檐口 <code>ceiling-cornice-*</code>（0.05×0.05）。吊顶颜色用 <code>setRGB(4.66, 8.35, 19.32)</code> 的 HDR 乘色。用户要求按整体风格判断好不好看，<strong>给出优化方案</strong>。</td><td><code>core/bakery-room.js:130-142</code>（顶面）<br><code>core/bakery-room.js:143-149</code>（梁）<br><code>core/bakery-room.js:167-170</code>（板缝）<br><code>core/bakery-room.js:175-190</code>（檐口）</td></tr>
+<tr><td>N13</td><td>代码与体积优化</td><td>厨房分包本地 1843KB / 2048KB（余 205KB），预览打包实测主包 1738KB + 分包 1348KB。R9 已做过一次重构（行为 18/18、像素对比仅 2 像素差）。用户要求<strong>进一步优化复杂度与小程序大小，且不影响功能清晰度</strong>。</td><td>全仓 <code>miniprogram/</code>；<br>基线脚本 <code>build/audit-final-look.cjs</code>（13 项）<br><code>build/verify-kitchen-regressions.cjs</code>（40 项）</td></tr>
+</tbody>
+</table>
+
+<h2>2　范围（严格按这张表）</h2>
+
+<table>
+<thead><tr><th style="width:7%">编号</th><th style="width:23%">对象</th><th style="width:8%">在范围内</th><th style="width:62%">说明</th></tr></thead>
+<tbody>
+<tr><td>N1</td><td>切片切痕</td><td>是</td><td>下刀过程要同步显示切痕（刀口线 / 切口深度随手势推进），不是切完才显示分开</td></tr>
+<tr><td>N2</td><td>可可饼干碎</td><td>是</td><td>Codex 生图 + 重新建模；要能认出是可可饼干碎；单块尺寸要明显小于现状（2.6cm）</td></tr>
+<tr><td>N3</td><td>盖层消失</td><td>是</td><td>排查根因 + 修复；<strong>举一反三</strong>：验证放别的东西（水果、巧克力碎、果酱）是否同样会消失</td></tr>
+<tr><td>N4</td><td>全屋全景</td><td>是</td><td>新增一个覆盖整个屋子的全景视角，保留现有桌面全景</td></tr>
+<tr><td>N5</td><td>裱花袋穿模</td><td>是</td><td>按用户新截图重新取证并修复；挤花观感（奶油从袋口挤出）不得破坏</td></tr>
+<tr><td>N6</td><td>完成弹窗</td><td>是</td><td>新增「恭喜」弹窗，UI 按附录 C 设计；有关闭按钮，关闭后可欣赏成品蛋糕</td></tr>
+<tr><td>N7</td><td>工艺补全</td><td>是</td><td>按附录 D 的方案补全缺失的工艺步骤与材料；<strong>改动玩法步骤必须处理旧存档兼容</strong></td></tr>
+<tr><td>N8</td><td>试夹心一致性</td><td>是</td><td>试夹心画面要与实机蛋糕形态一致</td></tr>
+<tr><td>N9</td><td>草莓果酱</td><td>是</td><td>做成可重复放（可大面积涂抹），或重建成一摊果酱形态</td></tr>
+<tr><td>N10</td><td>试摆拖拽 + 全景</td><td>是</td><td>可挪动试摆的画；加室内完全全景；挪到边缘自动转向；挪位置时可放大/缩小画面</td></tr>
+<tr><td>N11</td><td>主页文案</td><td>是</td><td>删除首页底部整行文字</td></tr>
+<tr><td>N12</td><td>天花板审美</td><td>是</td><td>按整体风格评估并给出优化方案；<strong>方案先报、等确认再改</strong></td></tr>
+<tr><td>N13</td><td>代码与体积</td><td>是</td><td>优化复杂度与包体，不影响功能清晰度</td></tr>
+<tr><td>—</td><td>R1–R16 全部成果</td><td>否</td><td>梁吊顶 / 两柜 / 墙面主色 / 三角旗 / 装饰画拖拽 / R9 结构 / <code>.glb.br</code> 读取</td></tr>
+<tr><td>—</td><td>存档键 / AppID / 相机限位 / 灯光数量</td><td>否</td><td>任何情况下不改</td></tr>
+<tr><td>—</td><td>发布 / 上传 / commit</td><td>否</td><td>本轮不做</td></tr>
+</tbody>
+</table>
+
+<h2>3　取证纪律（N3 / N5 / N8，照 R3 成功流程）</h2>
+
+<h3>3.1 N3 · 盖层后夹心物消失</h3>
+<ol>
+  <li>读 <code>kitchen.js</code> 中 <code>fill1Fruit</code> / <code>fill2Fruit</code> → 盖层（<code>layerBusy</code>）→ <code>fill2Pipe</code> 的完整路径，列出所有对 <code>fillings[i].fruits</code> 子对象的 <code>visible</code> / <code>clear()</code> / <code>dispose()</code> 赋值点与触发条件，输出 <code>build/n3-fruit-lifecycle.json</code>。</li>
+  <li>自动化复现：进组装阶段 → <code>fill1Spread</code> 放可可饼干碎 → 触发盖层 → 记录盖层前后 <code>fillings[0].fruits</code> 的子对象数量与可见性，输出 <code>build/n3-flake-log.json</code>（≥10 次循环）。</li>
+  <li><strong>举一反三</strong>：同样流程分别放草莓、巧克力碎、草莓果酱、奇异果片，各跑 5 次，记录是否同样消失，输出 <code>build/n3-other-toppings.json</code>。</li>
+  <li>锁定唯一根因后<strong>停下报告</strong>，等确认修复方式。</li>
+</ol>
+
+<h3>3.2 N5 · 裱花袋穿模</h3>
+<ol>
+  <li>按用户截图姿态（裱花袋与蛋糕顶面接触处）复现，截取挤花相位连续帧，输出 <code>build/n5-clip-frames/</code>。</li>
+  <li>计算袋身网格（<code>bag</code>）与蛋糕顶面 / 奶油面的<strong>最小距离与穿插深度</strong>，逐帧记录，输出 <code>build/n5-clip-evidence.json</code>（穿插深度、发生相位、持续帧数）。</li>
+  <li>定位：袋的落点高度 / 挤压行程 vs 蛋糕顶面高度；<code>finishing.js:99-101</code> 的 <code>frontClearance</code> 判定是否覆盖穿模区间。</li>
+  <li>对照 R11 结论（<code>build/r11-clip-evidence.json</code>：165 帧未复现、金属嘴 0 接触），说明本次与 R11 的差异。</li>
+  <li><strong>停下报告</strong>，等确认修复方式。候选：a) 抬高袋停位 + 缩短挤压行程；b) 挤压相位沿挤出方向后退补偿；c) 视觉裁剪（袋身到达奶油面即停）。</li>
+</ol>
+
+<h3>3.3 N8 · 试夹心与实机不一致</h3>
+<ol>
+  <li>对比 <code>preview.js:configureCake()</code> 与实机同一 phase 的蛋糕形态：分别截图「试摆试夹心」与「实机 fill1Spread / fill2Spread / coatSpread / pipe」四个阶段，输出 <code>build/n8-compare-*.png</code>。</li>
+  <li>逐项列出差异：胚片数量、夹心层数、外层抹面有无、奶油颜色、顶饰、文字，输出 <code>build/n8-diff.json</code>。</li>
+  <li>给出「试夹心应展示到什么程度」的方案（只展示当前层 / 展示完整三层但夹心区可点选 / 其他），<strong>停下等用户选</strong>。</li>
+</ol>
+
+<h2>4　施工要求</h2>
+
+<h3>4.1 N1 · 切片切痕同步</h3>
+<p><strong>目标</strong>：下刀过程中，刀口处要有可见的切痕（一条随手势推进的凹线 / 切口），刀走完才分成两块。切痕形态要跟着刀的位置和深度变化，不是整圈一次性出现。</p>
+<p><strong>做法方向</strong>（可调整）：</p>
+<ul>
+  <li>在 <code>sponge</code> 表面按当前刀的横向位置生成一条切痕（薄暗色条或法线扰动），宽度与深度随下刀进度变化；</li>
+  <li>下刀进度从 <code>sliceCount</code> 之外单独取值（0→1 连续量），切痕长度 = 进度 × 刀口跨度；</li>
+  <li>切完（进度 = 1）时再走现有的「隐藏 sponge / 显示 remainder + slices[2]」逻辑，保证存档语义不变。</li>
+</ul>
+<p><strong>约束</strong>：不改 <code>sliceCount</code> 的存档含义（0 / 1 两态），连续进度只存在于运行时；断点恢复仍按现有 <code>count===1</code> 逻辑。</p>
+<p><strong>验收</strong>：下刀过程 3 张连续截图（进度 25% / 60% / 100%），切痕可见且随进度增长；切完形态与现状一致；回归 40/40。</p>
+
+<h3>4.2 N2 · 可可饼干碎重建（Codex 生图 + Blender 建模）</h3>
+<p><strong>问题</strong>：现状是直径 2.6cm 的深色规则圆片，远看一团黑，认不出是饼干碎。</p>
+<p><strong>目标</strong>：一眼能认出是「可可饼干碎」——不规则碎块、有深可可色与奶白夹心对比、颗粒大小不一。</p>
+<p><strong>尺寸</strong>：单块最大边长 <strong>≤ 0.8cm</strong>（现状 2.6cm 的 1/3 以内）；一次撒放至少 8~12 块，铺开成一片碎屑区而不是单块圆饼。</p>
+<p><strong>两条实现路径，任选其一或组合</strong>：</p>
+<ol>
+  <li><strong>Blender 建模</strong>：建 3~5 种不规则碎块（随机缩放 / 旋转 / 布尔切割），导出为 GLB 或回传顶点与面数参数，在 <code>fruit-models.js</code> 里按参数程序化重建（与现有 <code>cookie()</code> 同接口）。</li>
+  <li><strong>Codex 生图 + 贴图</strong>：按附录 A1 提示词生成饼干碎贴图（透明底），用贴图平面 + 少量碎块几何组合。</li>
+</ol>
+<p><strong>约束</strong>：新增贴图 ≤ 30KB（webp）；三角面数 ≤ 现状的 3 倍；<code>createFruitModel('cookie', atlas, filling)</code> 接口签名不变。</p>
+<p><strong>验收</strong>：近景截图（能认出可可饼干碎、不是黑团）、顶面截图（碎屑铺开效果）、单块尺寸数值、与现状对比图。</p>
+
+<h3>4.3 N3 · 盖层消失（先取证，见 §3.1）</h3>
+<p>取证完成后按根因修复。修复必须满足：<strong>盖层后已放置的夹心物全部保留</strong>；盖层过程中 <code>layerBusy</code> 守卫语义不变；放水果 / 巧克力碎 / 果酱 / 饼干碎四类都要验证。</p>
+
+<h3>4.4 N4 · 全屋全景视角</h3>
+<p><strong>目标</strong>：在现有 5 个预设之外，新增一个能看全整个屋子的视角（地板到天花板、四面墙、货架、冰箱、烤箱、绿植都在画面内）。</p>
+<p><strong>做法方向</strong>：新增一个预设按钮（命名建议「全屋」），走独立机位参数；<strong>只动相机姿态，不改限位常量</strong>（水平 ±109°、俯仰 −77°~+17° 保持不变）。现有「全景」按钮与行为保持不变。</p>
+<p><strong>验收</strong>：全屋视角截图（四面墙 + 地板 + 天花板可辨）、与现有「全景」对比图、draw call 数值、回归 40/40。</p>
+
+<h3>4.5 N5 · 裱花袋穿模（先取证，见 §3.2）</h3>
+<p>取证完成后按用户确认的方案修复。<strong>硬约束</strong>：挤花观感（奶油从袋口挤出）不得破坏；不改步骤顺序与判定阈值语义；评分与金币逻辑不动。</p>
+
+<h3>4.6 N6 · 完成弹窗（UI 按附录 C）</h3>
+<p><strong>目标</strong>：做完蛋糕（进入 <code>result</code>）时弹出一个「恭喜」弹窗，有关闭按钮；关闭后可以欣赏自己做的蛋糕（结果信息不挡成品，或可折叠）。</p>
+<p><strong>必须包含</strong>：</p>
+<ul>
+  <li>标题「恭喜你！」+ 副标题「成功做好蛋糕」；</li>
+  <li>本单得分、星级、本单金币（复用现有 <code>score</code> / <code>stars</code> / <code>coinsEarned</code>）；</li>
+  <li>关闭按钮（<strong>触控尺寸 ≥ 44×44px</strong>）；</li>
+  <li>关闭后进入「欣赏模式」：成品完整可见，可转动视角；提供「再看结果」入口能重新打开弹窗。</li>
+</ul>
+<p><strong>约束</strong>：不改评分与金币逻辑；不改存档键；弹窗样式按附录 C 的设计规范（与现有 <code>bakery-theme.wxss</code> 同色系：深可可棕 / 深橄榄面板 / 蜂蜜金按钮）。</p>
+<p><strong>验收</strong>：弹窗截图、关闭后欣赏模式截图、重新打开截图、390×844 与 320×568 两种尺寸截图。</p>
+
+<h3>4.7 N7 · 工艺流程补全（方案见附录 D）</h3>
+<p>附录 D 列出了真实戚风流程与游戏现状的差距，分三类：<strong>必补</strong>（工艺上不能省）、<strong>建议补</strong>（提升真实感）、<strong>不做</strong>（超出范围或与现有约束冲突）。</p>
+<div class="warn">
+<strong>实施前必须先报方案、等确认</strong>。改动 phase 列表会触及 <code>VALID_PHASES</code> 与旧存档兼容（<code>kitchen.js:80-83</code>、<code>1443</code> 行的恢复逻辑），必须给出旧存档迁移策略：旧存档缺新 phase 时如何落位、<code>checkpoint</code> 校验如何放宽。
+</div>
+
+<h3>4.8 N8 · 试夹心一致性（先取证，见 §3.3）</h3>
+<p>按用户选定的展示程度实现。<strong>约束</strong>：试摆不写存档；<code>configureCake()</code> 的 <code>layer</code> / <code>environment</code> 双模式语义保持。</p>
+
+<h3>4.9 N9 · 草莓果酱（Codex 生图 + 重新建模）</h3>
+<p><strong>问题</strong>：现状是一颗扁圆糖果（<code>SphereGeometry(.017)</code> 压扁），不是「一摊果酱」。</p>
+<p><strong>两条实现路径</strong>（可组合）：</p>
+<ol>
+  <li><strong>可重复放</strong>：允许在同一位置附近连续放置多份，果酱之间自动融合成一片（判断相邻果酱的间距，重叠时合并为一摊）；单次放置半径放大到 <strong>2.5~3cm</strong>，形成可涂抹的面积。</li>
+  <li><strong>重建成一摊</strong>：按附录 A2 提示词生成「一摊草莓酱」贴图（透明底、不规则边缘、有光泽与果粒），或用 Blender 建一个不规则摊状网格（边缘薄、中心厚、带上翘的挂壁感）。</li>
+</ol>
+<p><strong>约束</strong>：新增贴图 ≤ 30KB；<code>createFruitModel('jam', atlas, filling)</code> 接口签名不变；试摆页的放置间距判定（<code>preview.js:223-225</code> 的 <code>trialRadius</code>）要相应调整，避免「这里已有材料」误报。</p>
+<p><strong>验收</strong>：单份截图、连续放 3 份的融合截图、顶面大面积涂抹效果截图、与现状对比图。</p>
+
+<h3>4.10 N10 · 试摆拖拽 + 室内完全全景</h3>
+<p><strong>四项要求</strong>：</p>
+<ol>
+  <li><strong>可挪动试摆的画</strong>：试摆页支持拖拽装饰画改位置（复用厨房 <code>beginDecorDrag</code> / <code>decorPlace</code> 的射线与四墙求交逻辑，见 <code>core/decor-positions.js</code>）。<strong>试摆不写存档</strong>。</li>
+  <li><strong>室内完全全景</strong>：新增一个能看全屋的预设（与 N4 同类，但作用于试摆页）。</li>
+  <li><strong>挪到边缘自动转向</strong>：拖拽中指针接近画面边缘时自动转动视角（复用厨房 <code>kitchen.js</code> 的边缘转向逻辑）。</li>
+  <li><strong>挪位置时可放大/缩小</strong>：进入挪位置模式时，界面上提供放大 / 缩小按钮（或双指缩放），方便转动画面找位置。</li>
+</ol>
+<p><strong>约束</strong>：试摆不改存档；现有 <code>onToggleArt</code>（摆上看看 / 撤下对比）行为保持；蛋糕试摆模式（非 environment）的放置逻辑不动。</p>
+<p><strong>验收</strong>：拖拽画框改位置连续截图 ×3、边缘自动转向截图、放大/缩小后挪位置截图、全屋预设截图、存档前后一致核对。</p>
+
+<h3>4.11 N11 · 主页文案</h3>
+<p>删除 <code>pages/home/home.wxml:24</code> 整行 <code>footer</code>（<code>进度自动保存 · 本地单机 · v{{version}}</code>）。</p>
+<p><strong>顺带清理</strong>：<code>home.js:34</code> 的 <code>version</code> 赋值与 <code>home.wxml</code> 里对 <code>version</code> 的引用若无其他用途，一并移除；<code>home.wxss</code> 里 <code>.footer</code> 样式若无其他使用者，移除。<strong>不改</strong> <code>app.js</code> 的 <code>globalData.version</code>（版本标识仍需保留）。</p>
+<p><strong>验收</strong>：首页截图（底部无该行文字）、回归 40/40。</p>
+
+<h3>4.12 N12 · 天花板审美（先出方案）</h3>
+<p><strong>要求</strong>：按整体风格（深可可棕 / 深橄榄 / 蜂蜜金的烘焙厨房，墙面陶土暖棕 #BD763C）判断当前天花板好不好看，<strong>给出优化方案</strong>。</p>
+<p><strong>方案至少覆盖</strong>：顶面木纹与板缝的观感、3 根梁的比例与颜色（现状 <code>0xd8c1aa</code>，截面 0.22×0.075）、四面檐口（0.05×0.05）是否协调、<code>setRGB(4.66, 8.35, 19.32)</code> 这个 HDR 乘色是否导致偏色、与墙面色阶关系是否合理。</p>
+<p><strong>交付</strong>：现状抬头截图（默认机位 + 仰视近景）+ 2~3 个候选方案截图 + 每个方案的取舍说明。<strong>方案先报、等用户选，再改代码。</strong></p>
+
+<h3>4.13 N13 · 代码与体积优化</h3>
+<p><strong>目标</strong>：降低复杂度与小程序体积，<strong>不影响功能清晰度</strong>（不是无脑压缩）。</p>
+<p><strong>可做</strong>：</p>
+<ul>
+  <li>重复代码抽取（先统计后动手，给出重复度数据）；</li>
+  <li>无用文件与未引用资源清理（<code>ignoreUploadUnusedFiles</code> 已过滤的本地文件）；</li>
+  <li>大贴图再压缩（需逐张画质比对，不接受无对比的降质）；</li>
+  <li>循环内的树查找、重复的矩阵计算、可以缓存的 <code>new Vector3()</code>。</li>
+</ul>
+<p><strong>硬约束</strong>：<code>audit-final-look.cjs</code> 13/13、<code>verify-kitchen-regressions.cjs</code> 40/40 必须全过；<strong>像素对比</strong>（优化前后同机位）差异只能是抗锯齿级（R9 的标准：≤ 2 像素差）；不允许为了省字节删掉回退路径或把逻辑写成难以阅读的一行流。</p>
+<p><strong>验收</strong>：重复度统计（优化前后）、包体字节数（优化前后）、像素对比结果、审核 + 回归结果。</p>
+
+<h2>5　行业硬指标（沿用既有口径）</h2>
+
+<table>
+<thead><tr><th style="width:22%">指标</th><th style="width:78%">要求</th></tr></thead>
+<tbody>
+<tr><td>审核 / 回归</td><td><code>audit-final-look</code> 13/13、<code>verify-kitchen-regressions</code> 40/40；<strong>不得改断言</strong>（若某项断言与新需求冲突，先停下报告，等确认后同步更新并如实记录）</td></tr>
+<tr><td>厨房分包体积</td><td>本地 &lt; 2048KB 硬红线（当前 1843KB，余 205KB）；<strong>预览打包实测分包 1348KB</strong>，新增资源按打包后口径复核</td></tr>
+<tr><td>主包体积</td><td>&lt; 2048KB（当前打包实测 1738KB）</td></tr>
+<tr><td>新增实时灯</td><td>0</td></tr>
+<tr><td>draw call</td><td>全场景默认视角 ≤ 100；新增对象单件 ≤ 4</td></tr>
+<tr><td>玩法</td><td>不改步骤顺序（除 N7 经确认的方案）、不改判定阈值语义、不改存档键；评分与金币逻辑不动</td></tr>
+<tr><td>新增贴图预算</td><td>N2 ≤ 30KB、N9 ≤ 30KB（webp）；超出先报数字</td></tr>
+<tr><td>存档</td><td>试摆不写存档；厨房改动前备份当次真实存档，测试后恢复并逐项核对</td></tr>
+<tr><td>禁止</td><td>改相机限位常量 / 灯光数量 / 存档键结构 / AppID；动 <code>kitchen-kit.glb.br</code>；本界面生图；发布 / 上传 / commit</td></tr>
+</tbody>
+</table>
+
+<h2>6　体积评估（N2 / N9 前置）</h2>
+
+<p>当前厨房分包本地 1843KB（余 205KB），预览打包实测 1348KB——两者差 506KB 是 <code>ignoreUploadUnusedFiles</code> 过滤掉的未引用文件。</p>
+
+<table>
+<thead><tr><th style="width:30%">项</th><th style="width:20%">预算</th><th style="width:50%">说明</th></tr></thead>
+<tbody>
+<tr><td>N2 饼干碎贴图</td><td>≤ 30KB</td><td>512×512 webp q80 约 25~40KB；若超预算降到 384×384 或用程序化几何</td></tr>
+<tr><td>N9 果酱贴图</td><td>≤ 30KB</td><td>同上</td></tr>
+<tr><td>N6 弹窗 UI</td><td>≤ 4KB</td><td>WXML + WXSS，纯代码</td></tr>
+<tr><td>N10 试摆拖拽</td><td>≤ 6KB</td><td>纯代码，复用厨房已有逻辑</td></tr>
+<tr><td>N13 优化</td><td>净减</td><td>目标：打包后分包 ≤ 1300KB</td></tr>
+</tbody>
+</table>
+
+<div class="warn">
+若 N2 + N9 贴图会突破 2048KB 红线，<strong>先报数字</strong>，并给出腾空间方案（压缩现有大图 / 并入图集 / 改用程序化几何），等确认再动手。
+</div>
+
+<h2>7　回报格式（每项必用）</h2>
+
+<pre>【N?? 完成】
+改动文件：
+- path/to/file.js（改了什么）
+截图：
+- build/n??-xxx.png（说明每张看什么）
+数值证据：
+- （取证数据 / 前后对比 / draw call / 体积，逐项列）
+与文档偏差：
+- （无就写"无"）
+下一步：
+- （等确认 / 进 N??）</pre>
+
+<h2>附录 A　生图提示词（Codex 聊天页）</h2>
+
+<h3>A1 · 可可饼干碎贴图</h3>
+<pre>请生成一张用于烘焙游戏的可可饼干碎装饰贴图，直接输出真正带透明通道的 PNG 原图。
+
+画布：正方形，优先 512×512 像素。
+
+主体：一小堆可可饼干碎屑，约 12~18 块大小不一的不规则碎块，铺散成一摊（不是整齐排列）。每块都是深可可色酥饼断面，夹杂奶白色夹心层，部分碎块表面有细密气孔与裂纹。碎块最大边长不超过画布宽度的 1/8，最小的不小于 1/25。整体占画布约 70%，四周留安全边距。
+
+风格：温暖柔和的手绘绘本风，与奶油色、蜂蜜木色的烘焙厨房同族。轻微水彩或粉彩质感，轮廓清楚，缩小后仍能认出「深色碎块 + 白色夹心」的对比。纸感仅存在于碎块内部，不要铺满画布。
+
+配色：深可可棕 #4A2F25 到 #6B4636 为主，奶白夹心 #F4E9D4 点缀；低饱和、温暖协调。不要纯黑，不要整片糊成一团暗色。
+
+透明要求：碎块以外的背景 alpha=0，碎块之间和缝隙处必须透明。允许边缘自然抗锯齿，但不要白边、黑边或模糊光晕。不要白底、米色底、纸张底、棋盘格假透明，不要投射到背景上的阴影。
+
+不要：规则圆形、整齐排列、单一尺寸、纯黑块、密集花纹、写实金属高光、额外物件、文字、水印、签名、边框。
+
+交付：直接给一张可下载的透明 PNG 原图，文件名 cookie-raw.png。不要展示在产品模型或厨房背景中，不要把本段说明画进图片。
+
+下载后的项目目标位置：docs/ref/cookie-raw.png（位于 miniprogram 目录之外）。请保留 PNG 原图，不要用聊天截图代替；后续压缩和游戏接入另行处理。</pre>
+
+<h3>A2 · 一摊草莓酱贴图</h3>
+<pre>请生成一张用于烘焙游戏的一摊草莓酱装饰贴图，直接输出真正带透明通道的 PNG 原图。
+
+画布：正方形，优先 512×512 像素。
+
+主体：从正上方俯视的一摊草莓酱，不规则摊开形状（不是规则圆形），边缘有薄薄的挂壁与外溢，中心略厚。酱体里有细小的草莓果肉颗粒与籽，表面有湿润的高光。整体占画布约 75%，四周留安全边距。
+
+风格：温暖柔和的手绘绘本风，与奶油色、蜂蜜木色的烘焙厨房同族。轻微水彩质感，轮廓清楚，缩小后仍能认出「红色果酱 + 果粒 + 湿润高光」。纸感仅存在于酱体内部，不要铺满画布。
+
+配色：草莓红 #B8324A 到 #D4565E 为主，深处 #8E2238，果粒 #E7796D，籽 #F2D6A0；低饱和、温暖协调，不要荧光红或霓虹色。
+
+透明要求：酱体以外的背景 alpha=0，边缘外溢处要自然渐隐到透明。允许边缘自然抗锯齿，但不要白边、黑边或模糊光晕。不要白底、米色底、纸张底、棋盘格假透明，不要投射到背景上的阴影。
+
+不要：规则圆形、球形糖果、立体糖块、密集花纹、写实金属高光、额外物件、文字、水印、签名、边框。
+
+交付：直接给一张可下载的透明 PNG 原图，文件名 jam-raw.png。不要展示在产品模型或厨房背景中，不要把本段说明画进图片。
+
+下载后的项目目标位置：docs/ref/jam-raw.png（位于 miniprogram 目录之外）。请保留 PNG 原图，不要用聊天截图代替；后续压缩和游戏接入另行处理。</pre>
+
+<h2>附录 B　Blender 建模要求</h2>
+
+<p>Blender 用于 N2 饼干碎与 N9 果酱（也可用于 N12 天花板候选）。交付两种形式之一：</p>
+
+<h3>B1 · 导出 GLB（推荐用于不规则形态）</h3>
+<ul>
+  <li>单位：米（1 Blender 单位 = 1 米），导出时 <code>Apply Unit</code>；</li>
+  <li>尺寸：N2 单块碎块最大边长 ≤ 0.008m；N9 果酱摊直径 0.05~0.06m、中心厚 ≤ 0.004m、边缘厚 ≤ 0.0008m；</li>
+  <li>面数：N2 单块 ≤ 60 三角面（全部碎块合计 ≤ 400）；N9 整摊 ≤ 300 三角面；</li>
+  <li>材质：单材质，基础色（Base Color）+ 粗糙度（Roughness）写入 PBR，<strong>不嵌贴图</strong>（贴图由生图路径单独提供）；</li>
+  <li>UV：N2 可不展 UV（纯色 + 顶点色）；N9 需展平 UV（俯视投影），便于贴果酱贴图；</li>
+  <li>导出：<code>File → Export → glTF 2.0 (.glb)</code>，勾选 <code>Apply Modifiers</code>、<code>Normals</code>、<code>Vertex Colors</code>；</li>
+  <li>命名：<code>cookie-crumb.glb</code> / <code>jam-puddle.glb</code>，放 <code>docs/ref/</code>（<strong>不进小程序包</strong>）。</li>
+</ul>
+
+<h3>B2 · 回传程序化参数（推荐用于保持代码可控）</h3>
+<p>不导出模型，只回传一份 JSON，由 <code>fruit-models.js</code> 按参数程序化重建：</p>
+<pre>{
+  "name": "cookie-crumb",
+  "shapes": [
+    { "type": "box", "size": [0.0062, 0.0031, 0.0048], "bevel": 0.0006, "rotation": [0.21, 0.4, -0.15], "position": [0.004, 0.0016, -0.003] },
+    { "type": "wedge", ... }
+  ],
+  "colors": { "cocoa": "#4A2F25", "cream": "#F4E9D4" },
+  "scatter": { "count": 12, "radius": 0.016, "minScale": 0.6, "maxScale": 1.3, "seed": 7 }
+}</pre>
+<p><strong>约束</strong>：参数必须是纯数值 + 固定随机种子，保证每次构建结果一致（回归测试需要可复现）。</p>
+
+<h2>附录 C　完成弹窗 UI 设计规范（N6）</h2>
+
+<p>按 UI 设计系统规范执行。产品定位：温暖手作烘焙小游戏（不是科技感 Dashboard）；品牌调性：温暖、治愈、手作感；主色沿用现有 <code>bakery-theme.wxss</code>（深可可棕 / 深橄榄面板 / 蜂蜜金按钮）。</p>
+
+<h3>C1 · 设计 Token（写进 WXSS 变量）</h3>
+<pre>--cake-surface:      #2B1D16;   /* 深可可棕，面板底 */
+--cake-surface-2:    #3A2A20;   /* 面板次层 */
+--cake-cream:        #F1E4CE;   /* 奶油膏，主文字 */
+--cake-honey:        #D9A441;   /* 蜂蜜金，主按钮与强调 */
+--cake-honey-press:  #B98A32;
+--cake-berry:        #A92F43;   /* 草莓红，仅用于星级/庆祝点缀 */
+--cake-outline:      rgba(241,228,206,.18);
+
+--space-2: 8rpx;  --space-3: 12rpx;  --space-4: 16rpx;
+--space-6: 24rpx; --space-8: 32rpx;  --space-10: 40rpx;
+
+--radius-card: 24rpx;   --radius-btn: 20rpx;   --radius-pill: 999rpx;
+
+--ease-spring: cubic-bezier(.34,1.56,.64,1);
+--ease-standard: cubic-bezier(.2,0,0,1);
+--duration-micro: 150ms;  --duration-normal: 300ms;  --duration-enter: 450ms;</pre>
+
+<h3>C2 · 布局（390×844 基准）</h3>
+<ul>
+  <li><strong>遮罩</strong>：<code>rgba(20,12,8,.56)</code>，点击遮罩<strong>不</strong>关闭（避免误触丢结果），只能点关闭按钮。</li>
+  <li><strong>卡片</strong>：宽 <code>600rpx</code>（约 300px），水平居中，垂直居中偏上 8%；圆角 <code>--radius-card</code>；底色 <code>--cake-surface</code>；边框 1px <code>--cake-outline</code>；阴影两层：<code>0 2rpx 6rpx rgba(0,0,0,.28)</code> + <code>0 16rpx 48rpx rgba(0,0,0,.36)</code>。</li>
+  <li><strong>顶部庆祝条</strong>：高 <code>120rpx</code>，蜂蜜金渐变（<code>#E6B65A → #C98F2E</code>），内含一行小彩旗或星点装饰（纯 CSS，不用图片）。</li>
+  <li><strong>标题</strong>「恭喜你！」：<code>48rpx</code>，字重 700，色 <code>--cake-cream</code>，字距 <code>-0.01em</code>。</li>
+  <li><strong>副标题</strong>「成功做好蛋糕」：<code>28rpx</code>，色 <code>rgba(241,228,206,.72)</code>。</li>
+  <li><strong>数据区</strong>：三栏等分（得分 / 星级 / 本单金币），栏间距 <code>--space-4</code>；数字 <code>56rpx</code> 字重 700 色 <code>--cake-honey</code>，标签 <code>22rpx</code> 色 <code>rgba(241,228,206,.6)</code>；星级用 <code>--cake-berry</code>。</li>
+  <li><strong>主按钮</strong>「欣赏蛋糕」：高 <code>88rpx</code>（44px 触控标准），满宽（左右各 <code>--space-6</code> 内边距），圆角 <code>--radius-btn</code>，底色 <code>--cake-honey</code>，文字 <code>30rpx</code> 字重 600 色 <code>#2B1D16</code>。</li>
+  <li><strong>次按钮</strong>「再看结果」：仅在欣赏模式出现，高 <code>72rpx</code>，文字按钮样式（无底色，色 <code>rgba(241,228,206,.72)</code>）。</li>
+  <li><strong>关闭按钮</strong>：卡片右上角，<strong>44×44px 最小触控区</strong>，图标 24px，色 <code>rgba(241,228,206,.6)</code>，hover/active 提亮到 <code>--cake-cream</code>。</li>
+</ul>
+
+<h3>C3 · 动效（必须实现）</h3>
+<ul>
+  <li><strong>入场</strong>：遮罩 200ms 淡入；卡片 <code>--duration-enter</code> + <code>--ease-spring</code>，从 <code>scale(.92) translateY(24rpx)</code> 到 <code>scale(1) translateY(0)</code>，透明度 0→1。</li>
+  <li><strong>数据交错</strong>：得分 / 星级 / 金币三栏依次淡入，stagger 延迟 80ms。</li>
+  <li><strong>关闭</strong>：卡片 <code>--duration-normal</code> + <code>--ease-standard</code> 缩到 <code>scale(.96)</code> 并淡出；遮罩同步淡出。</li>
+  <li><strong>按钮</strong>：active 时 <code>scale(.97)</code>；<strong>不使用</strong>亮度突变或位移超过 2px 的效果。</li>
+  <li><strong>无障碍</strong>：关闭按钮需有可读文案（<code>aria-label</code> 等价物，小程序用 <code>aria-role="button"</code>）。</li>
+</ul>
+
+<h3>C4 · 状态与边界</h3>
+<ul>
+  <li><strong>关闭后</strong>：进入欣赏模式，成品完整可见、可转视角；底部出现「再看结果」小按钮可重新打开弹窗。</li>
+  <li><strong>升级时</strong>（<code>leveledUp</code>）：卡片内追加一行「升级到 Lv.N！」，色 <code>--cake-honey</code>，不新增弹窗层级。</li>
+  <li><strong>短屏</strong>（320×568）：卡片最大高度 <code>80vh</code>，超出部分内部滚动；数据区改为两栏 + 一栏独占一行。</li>
+  <li><strong>禁止</strong>：彩虹渐变按钮；<code>0 4px 8px rgba(0,0,0,.5)</code> 这类廉价阴影；16 种以上颜色同屏；触控区小于 44px。</li>
+</ul>
+
+<h2>附录 D　工艺流程对比与补全方案（N7）</h2>
+
+<h3>D1 · 现状与真实戚风流程的差距</h3>
+
+<table>
+<thead><tr><th style="width:22%">环节</th><th style="width:32%">真实做法</th><th style="width:30%">游戏现状</th><th style="width:16%">判定</th></tr></thead>
+<tbody>
+<tr><td>配方</td><td>鸡蛋 3~4 枚、<strong>细砂糖 50~60g（蛋白）+ 10~20g（蛋黄）</strong>、玉米油 40g、牛奶 40~60g、低筋面粉 60~80g</td><td>面粉 120g / 牛奶 60g / 玉米油 40g / 鸡蛋 4 枚，<strong>完全没有糖</strong>；面粉未标「低筋」</td><td><span class="tag tag-p0">必补</span></td></tr>
+<tr><td>面粉过筛</td><td>低筋面粉必须过筛，防结块、让面糊更细腻</td><td>无</td><td><span class="tag tag-p0">必补</span></td></tr>
+<tr><td>油奶乳化</td><td>后蛋法：玉米油 + 牛奶先搅到<strong>乳化</strong>（颜色发白、不分层），再加蛋黄</td><td><code>yolkMix</code> 拌蛋黄糊，未区分乳化步骤</td><td><span class="tag tag-p1">建议补</span></td></tr>
+<tr><td>蛋白加糖</td><td>分<strong>三次</strong>加糖：鱼眼泡时加 1/3、细腻时加 1/3、湿性时加最后 1/3</td><td><code>whip</code> 打蛋白霜有四阶段判定，但<strong>没有加糖动作</strong></td><td><span class="tag tag-p0">必补</span></td></tr>
+<tr><td>蛋白稳定剂</td><td>几滴柠檬汁或塔塔粉，帮助蛋白稳定</td><td>无</td><td><span class="tag tag-p2">可选</span></td></tr>
+<tr><td>烤箱预热</td><td>必须提前预热到 150°C 左右</td><td><code>bake</code> 直接进烤箱</td><td><span class="tag tag-p1">建议补</span></td></tr>
+<tr><td>出炉震模 + 倒扣</td><td>出炉立刻震模排气，然后<strong>倒扣冷却</strong>，否则戚风回缩</td><td>烤完直接进 <code>nozzlePlace</code> 装花嘴</td><td><span class="tag tag-p0">必补</span></td></tr>
+<tr><td>奶油打发</td><td>淡奶油 + 糖打发到抹面状态（提起有弯钩）</td><td>奶油直接可用，<code>coatPipe</code> / <code>fill1Pipe</code> 直接挤</td><td><span class="tag tag-p1">建议补</span></td></tr>
+<tr><td>裱花嘴种类</td><td>圆形嘴（写字/线条）、星形嘴（曲奇花）、玫瑰嘴（花朵）</td><td>只有一种花嘴</td><td><span class="tag tag-p2">可选</span></td></tr>
+<tr><td>冷藏定型</td><td>抹完面冷藏 30 分钟再挤花，奶油更挺</td><td>无</td><td><span class="tag tag-p2">可选</span></td></tr>
+<tr><td>抹刀与转盘</td><td>抹刀 + 转盘配合抹面</td><td><strong>已有</strong>（<code>spatula</code> + 转盘）</td><td>—</td></tr>
+<tr><td>切片 / 夹心 / 抹面 / 挤花 / 装饰 / 写字</td><td>—</td><td><strong>已有且完整</strong></td><td>—</td></tr>
+</tbody>
+</table>
+
+<h3>D2 · 补全方案（需用户确认后实施）</h3>
+
+<p><strong>方案 A（最小改动，推荐先做）</strong>：只补材料与动作，不新增 phase。</p>
+<ul>
+  <li>称料阶段新增 <strong>细砂糖</strong>（目标 60g，容差 ±6g）与 <strong>低筋面粉</strong>改名；</li>
+  <li><code>yolkMix</code> 内先做「油 + 奶乳化」小步骤（同一 phase 内的子动作，不新增 phase）；</li>
+  <li><code>whip</code> 的三个加糖节点（鱼眼泡 / 细腻 / 湿性）各加一次「撒糖」动作；</li>
+  <li><code>bake</code> 进入前显示「预热中」提示（纯表现，不新增 phase）；</li>
+  <li><code>bake</code> 结束后追加「震模 + 倒扣冷却」表现（同一 phase 内的动画，不新增 phase）。</li>
+</ul>
+
+<p><strong>方案 B（完整工艺）</strong>：新增 4 个 phase：<code>sift</code>（过筛）、<code>emulsify</code>（乳化）、<code>creamWhip</code>（奶油打发）、<code>cool</code>（倒扣冷却）。</p>
+<div class="warn">
+方案 B 会改动 <code>VALID_PHASES</code>（<code>kitchen.js:80-83</code>）与断点恢复逻辑（<code>kitchen.js:1443</code> 起）。<strong>必须给出旧存档迁移策略</strong>：旧 checkpoint 落在哪个 phase、缺新 phase 时如何落位、<code>isValidOrder</code> 与 phase 校验如何放宽。迁移策略先报、等确认。
+</div>
+
+<p><strong>不做</strong>：裱花嘴多品种（会改挤花判定与存档结构）、冷藏定型（无对应玩法位置）、蛋白稳定剂（可选且收益低）。</p>
+
+<h2>给 Codex 的首条指令（可直接粘贴）</h2>
+
+<pre>请先完整阅读 docs/玩法与试摆体验修复-Codex执行说明.html 全文（含附录 A–D），然后按 §0 协议回复：范围复述（13 项 + 不动清单）、分步计划（N1→N11→N4→N10→N2→N9→N6→N8→N3→N5→N12→N7→N13）、每项初步定位假设、最多 3 条缺信息问题。先不要改任何文件。
+
+上一轮 R1–R16 成果（梁吊顶 / 面包甜品柜 / 墙面主色 / 三角旗贴图 / 装饰画四墙拖拽与全局中间视角 / R9 重构结构 / .glb.br 模型读取 / 试摆页 7 项同步）全部不动。
+
+N3（盖层消失）、N5（裱花袋穿模）、N8（试夹心不一致）三项取证完成后停下报告，等确认修复方式再动代码。N2 / N9 涉及生图与建模，先按附录 A 出提示词、附录 B 出建模要求，停下等图。N7（工艺补全）与 N12（天花板审美）先报方案，等确认再改。
+
+不许改存档键结构、相机限位常量、灯光数量、AppID；不动 kitchen-kit.glb.br；不发布、不上传、不 commit。</pre>
+
+</body>
+</html>
