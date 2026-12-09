@@ -91,6 +91,21 @@ function placedDecorations(group) {
   return counts
 }
 
+// 目标落点脚下是否有奶油花。压花装饰按花位占位，不再只按顶面投影距离判断。
+function rosetteUnderSpot(group, local, radius) {
+  let best = null
+  let bestGap = Infinity
+  for (const item of group?.children || []) {
+    if (!item.userData.isRosette) continue
+    const gap = Math.hypot(item.position.x - local.x, item.position.z - local.z) - radius
+    if (gap < ROSETTE_RADIUS && gap < bestGap) {
+      best = item
+      bestGap = gap
+    }
+  }
+  return best
+}
+
 module.exports = {
   createOrder() {
     const app = getApp()
@@ -130,9 +145,22 @@ module.exports = {
     if (Math.abs(lane.x) < (piping ? .080 : .105) && lane.z > (piping ? -.032 : -.04) && lane.z < frontClearance) return '这里要写字，挪开一点就好'
     const radius = this.spotRadius()
     if (Math.hypot(local.x, local.z) + radius > .157) return 'OUT'
+    const supportRosette = this.data.phase === 'deco'
+      ? rosetteUnderSpot(this.decoGroup, local, radius)
+      : null
+    if (supportRosette) {
+      // 旧装饰没有 supportRosette 标记时，用花心距离兜底，避免升级前摆的同一朵花被重复占用。
+      const sameFlower = this.decoGroup.children.some(item => {
+        if (!item.userData.isDecoration) return false
+        if (item.userData.supportRosette) return item.userData.supportRosette === supportRosette.uuid
+        return Math.hypot(item.position.x - supportRosette.position.x, item.position.z - supportRosette.position.z) < ROSETTE_RADIUS + radius
+      })
+      if (sameFlower) return '这朵花上已经放了一件，试试旁边或撤销上一件'
+    }
     const crowded = this.decoGroup.children.some(item => {
-      // 装饰阶段：奶油花不再挡装饰（挤再多也能摆），装饰会垫到花顶上；装饰之间仍不许重叠。
+      // 奶油花本身不挡装饰；坐在其他花位上的装饰也不再按顶面投影抢位。
       if (this.data.phase === 'deco' && item.userData.isRosette) return false
+      if (supportRosette && item.userData.isDecoration && item.userData.supportRosette) return false
       return Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + (item.userData.radius || .014)
     })
     if (crowded) return '这里有些挤，试试旁边或撤销上一件'
@@ -228,9 +256,11 @@ module.exports = {
         item = this.createFruitModel(this.data.decoType)
       }
       const radius = this.spotRadius()
+      const supportRosette = rosetteUnderSpot(this.decoGroup, local, radius)
       item.userData.type = this.data.decoType
       item.userData.isDecoration = true
       item.userData.radius = radius
+      if (supportRosette) item.userData.supportRosette = supportRosette.uuid
       item.position.copy(local)
       // 压在奶油花上就垫到花顶，不穿模
       item.position.y = local.y - .0012 + this.rosetteSupport(local, radius)

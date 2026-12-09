@@ -53,7 +53,12 @@
         "type": "file"
       }
     ],
-    "include": []
+    "include": [
+      {
+        "value": "pages/kitchen/models/kitchen-kit.glb.br",
+        "type": "file"
+      }
+    ]
   },
   "simulatorPluginLibVersion": {},
   "editorSetting": {}

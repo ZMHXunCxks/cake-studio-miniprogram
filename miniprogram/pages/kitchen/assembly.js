@@ -305,7 +305,7 @@ module.exports = {
     this.covered = {}
     this._lastSpreadUi = 0
     this.setData({ spreadProgress: 0, appliedCream:'', reworking:false, materialNote:'', viewMode: false })
-    if (phase === 'fill1Pipe' || phase === 'fill2Pipe') this.parkAssemblyBag()
+    if (phase === 'fill1Pipe' || phase === 'fill2Pipe' || phase === 'coatPipe') this.parkAssemblyBag()
   },
 
   parkAssemblyBag() {
@@ -469,13 +469,13 @@ module.exports = {
     liftBagAboveSurface(this.bag, stroke.point, stroke.normal)
     if (release === 1) {
       this.creamStroke = null
-      if (this.data.phase === 'fill1Pipe' || this.data.phase === 'fill2Pipe') this.parkAssemblyBag()
+      if (this.data.phase === 'fill1Pipe' || this.data.phase === 'fill2Pipe' || this.data.phase === 'coatPipe') this.parkAssemblyBag()
       else this.bag.visible = false
     }
   },
 
   advanceLayers(now) {
-    if (this.assemblyBagOffset && !this.creamStroke && (this.data.phase === 'fill1Pipe' || this.data.phase === 'fill2Pipe')) this.positionAssemblyBag()
+    if (this.assemblyBagOffset && !this.creamStroke && (this.data.phase === 'fill1Pipe' || this.data.phase === 'fill2Pipe' || this.data.phase === 'coatPipe')) this.positionAssemblyBag()
     for (let i = this.sliceAnims.length - 1; i >= 0; i--) {
       const animation = this.sliceAnims[i]
       const progress = Math.min(1, Math.max(0, (now - animation.start) / 540))

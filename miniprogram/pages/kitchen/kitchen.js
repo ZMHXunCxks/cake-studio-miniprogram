@@ -94,7 +94,8 @@ const PHASE_CAMERA_MS = 1200
 // 第四轮任务四：临时触摸诊断开关（排查「第二层夹心不能挤奶油」）。
 // 排查完成后必须整体删除：本常量、noteDebug 方法、data.debugLine 字段、
 // wxml 里的 .debug-line 节点与样式、以及各触摸入口的 noteDebug 调用。
-const DEBUG_TOUCH = true
+// 已完成第四轮任务四排查，先关闭诊断显示；排查代码本体留待后续整体删除。
+const DEBUG_TOUCH = false
 // 任务二：模具内面糊液面上涨时，生胚高度（实测 0.155m），用于算液柱落点。
 const BATTER_CAKE_H = .155
 
@@ -666,6 +667,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.advanceOvenGlow(Date.now())
     this.advanceEggFlights(Date.now())
     this.advancePourIntoPan(Date.now())
+    this.advancePourMeringue(Date.now())
     this.advanceOvenAnim(Date.now())
     // 挤奶油/抹平时转盘慢转（真实抹面也是边转台边抹，背面才能涂到）；
     // 空闲时稍快，方便观赏；画圈搅拌时停住。
@@ -897,10 +899,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   workView() {
     // 任务二：入模动画期间强制回默认机位（碗和模具都在画面里）。
     if (this._defaultView) return null
-    // 任务三：入炉/出炉期间只把镜头转向烤箱门，不拉近。
+    // 第九轮：进出炉期间镜头跟着蛋糕中心；烘烤时停在门口原尺寸蛋糕的位置。
     if (this._ovenFocus && this.oven && this.oven.group) {
+      if (this._ovenFollow) return this.ovenFollowView()
       const target = this.oven.group.localToWorld(new THREE.Vector3(0, .125, .185))
-      return { target, lookOnly: true }
+      const position = this.oven.group.localToWorld(new THREE.Vector3(0, .125, .635))
+      position.y += .12
+      return { target, position }
     }
     const phase = this.data.phase
     if (CAKE_PHASE.test(phase)) {
@@ -967,6 +972,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       position.copy(preview.position)
       this.viewHome = position.clone()
       rotation.setFromRotationMatrix(new THREE.Matrix4().lookAt(position, preview.target, this.camera.up))
+    } else if (view && view.position) {
+      // 指定世界机位：仍交给 cameraMove 平滑插值，不另建动画系统。
+      position.copy(view.position)
+      this.viewHome = position.clone()
+      rotation.setFromRotationMatrix(new THREE.Matrix4().lookAt(position, view.target, this.camera.up))
     } else if (view && view.lookOnly) {
       // 只转镜头、不动机位（不放大），朝向目标点
       rotation.setFromRotationMatrix(new THREE.Matrix4().lookAt(position, view.target, this.camera.up))
@@ -1013,6 +1023,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   dragCamera(dx, dy) {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return
+    // 补2：蛋白霜倒入动画期间锁定拖屏转镜头（foldReady 不属于搅拌阶段，否则会一转就乱）
+    // 第八轮：烤箱关注期间同样锁拖屏，避免烘烤中跳回默认机位。
+    if (this._meringueAnim || this._ovenFocus) return
     if (this.cameraPhase !== this.data.phase) this.frameWork(false)
     this.cameraMove = null
     if (this.workOrbit) {
@@ -1087,12 +1100,15 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const from = egg.getWorldPosition(new THREE.Vector3())
     const bowlPos = this.bowlA.group.position
     egg.geometry.computeBoundingSphere()
-    const eggRadius = (egg.geometry.boundingSphere ? egg.geometry.boundingSphere.radius : .021) * egg.scale.y
+    // 蛋托组被 fitShelfItems 非等比缩放（x/z 可达 3~7 倍），scene.attach 会把畸形缩放原样带出来，
+    // 台面上就成了巨蛋；出托即归一回设计比例（1, 1.3, 1），半径按归一后实算。
+    const eggRadius = (egg.geometry.boundingSphere ? egg.geometry.boundingSphere.radius : .021) * 1.3
     const to = new THREE.Vector3(
       bowlPos.x + .40 + index * .06,
       COUNTER_TOP + eggRadius,
       bowlPos.z + .52)
     scene.attach(egg)
+    egg.scale.set(1, 1.3, 1)
     this.eggFlights = this.eggFlights || []
     this.eggFlights.push({ index, egg, tray, from, to, start: Date.now(), duration: 620 })
   },
@@ -1411,19 +1427,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   onFoldTap() {
     if (this._pouring || this.data.phase !== 'foldReady') return
-    ;['whites', 'foam', 'peaks'].forEach((k) => { this.bowlB.contents[k].visible = false })
-    this.bowlA.contents.yolkBatter.visible = false
-    this.bowlA.contents.finalBatter.visible = true
-    this.stirAngle = 0
-    this._stirMotionAngle = 0
-    this._lastStirAt = 0
-    this.defoamValue = 0
-    this.advancePhase({
-      phase: 'fold',
-      stirProgress: 0,
-      defoam: 0,
-      tip: '在碗里轻轻画圈翻拌，动作太快会消泡'
-    })
+    // 第六轮补：原来是瞬间切换（缺倒入动作），改为播蛋白霜倒入动画，收尾在 finishMeringuePour。
+    this.playPourMeringue()
   },
 
   setCakeAppearance(baked) {
@@ -1439,17 +1444,68 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   // ---------- 任务二：面糊入模（碗端过去往下倒） ----------
   // 镜头先回默认机位 → 碗端到模具上方倾斜 → 液柱 + 碗内液面下降 + 模具内液面上涨 → 回正放回。
   // 全程约 2.6 秒（端碗 0.8 / 倒 1.1 / 回正 0.7），不可跳过；中断直接跳到结束态。
+  // 第七轮：蛋糕体高度系数统一入口。cake 组内同时挂着模具 pan 与面糊 sponge，
+  // 整组压扁会把模具也压成平面；给模具反向缩放，把被压掉的高度撑回来（模具始终是完整圆筒）。
+  setBatterScaleY(v) {
+    this.cake.scale.y = v
+    if (this.pan) this.pan.scale.y = 1 / Math.max(v, .001)
+  },
+
+  // 第十三轮：量取转盘顶面（排除蛋糕本体），再把金属模具底面贴到该高度。
+  // 倒料时蛋糕组会随面糊长高，pan 的反向补偿会改变模具底面相对 cake 原点的偏移，
+  // 所以对齐必须在每次 setBatterScaleY 之后重做，不能只靠固定终点高度。
+  measureTurntableTopY() {
+    if (!this.turntable) return null
+    this.turntable.updateMatrixWorld(true)
+    const underCake = (node) => {
+      let cur = node
+      while (cur) { if (cur === this.cake) return true; cur = cur.parent }
+      return false
+    }
+    let top = -Infinity
+    this.turntable.traverse((child) => {
+      if (!child.geometry || underCake(child)) return
+      child.geometry.computeBoundingBox()
+      const box = child.geometry.boundingBox.clone().applyMatrix4(child.matrixWorld)
+      top = Math.max(top, box.max.y)
+    })
+    return Number.isFinite(top) ? top : null
+  },
+
+  alignPanToTurntable(topY) {
+    if (!this.pan || !this.cake || !Number.isFinite(topY)) return
+    this.cake.updateMatrixWorld(true)
+    this.pan.geometry.computeBoundingBox()
+    const box = this.pan.geometry.boundingBox.clone().applyMatrix4(this.pan.matrixWorld)
+    this.cake.position.y += topY - box.min.y
+  },
+
   playPourIntoPan(loss) {
     if (this._pourAnim) return
     const bowl = this.bowlA.group
     const batter = this.bowlA.contents.finalBatter
+    // 第十轮：模具先从画面外左前方飞入。起点用世界坐标换算到蛋糕父级，
+    // 避免转盘已经转过角度时入场方向乱跑。
+    const cakeHomeY = this.cake.position.y
+    this.cake.parent.updateMatrixWorld(true)
+    const entryWorldY = this.cake.getWorldPosition(new THREE.Vector3()).y + .35
+    const entryFrom = this.cake.parent.worldToLocal(new THREE.Vector3(-1.15, entryWorldY, .62))
+    // 第十三轮：终点先回到转盘物理高度，实际落点由 alignPanToTurntable 逐帧对齐。
+    const entryTo = new THREE.Vector3(0, cakeHomeY, 0)
     this._pourAnim = {
       start: Date.now(),
       loss,
       home: bowl.position.clone(),
       homeRot: bowl.rotation.clone(),
+      rim: this.measureBowlRim(bowl),
+      cakeHomeY,
+      entryFrom,
+      entryTo,
+      turntableTopY: this.measureTurntableTopY(),
+      landed: false,
       level0: batter.userData.fill ? batter.userData.fill.level : .063
     }
+    this.cake.position.copy(entryFrom)
     this._pouring = true
     this._defaultView = true
     this.frameWork(true, PHASE_CAMERA_MS)
@@ -1457,48 +1513,77 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.cake.visible = true
     this.pan.visible = true
     this.setCakeAppearance(false)
-    this.cake.scale.y = .02
+    this.setBatterScaleY(.02)
+    // 先按倒料起始比例算出“模具贴住转盘”的飞入落点，避免入场最后一帧穿盘。
+    this.cake.position.copy(entryTo)
+    this.alignPanToTurntable(this._pourAnim.turntableTopY)
+    this._pourAnim.landingY = this.cake.position.y
+    this.cake.position.copy(entryFrom)
     this.setData({ tip: '面糊入模中…' })
   },
 
   advancePourIntoPan(now) {
     const a = this._pourAnim
     if (!a) return
-    const CARRY_MS = 800, POUR_MS = 1100, BACK_MS = 700, TILT = -1.75
+    const CARRY_MS = 800, FLY_MS = 600, POUR_MS = 1100, BACK_MS = 700, TILT = -1.2
     const elapsed = now - a.start
     if (elapsed < PHASE_CAMERA_MS) return
     const bowl = this.bowlA.group
     const batter = this.bowlA.contents.finalBatter
-    const mold = this.cake.getWorldPosition(new THREE.Vector3())
-    const pourPos = new THREE.Vector3(mold.x - .2, mold.y + .25, mold.z)
+    let mold = this.cake.getWorldPosition(new THREE.Vector3())
+    let pourPos = new THREE.Vector3(mold.x - .2, mold.y + .25, mold.z)
     const targetScale = 1 - (a.loss / 100) * 0.6
     const t1 = elapsed - PHASE_CAMERA_MS
-    if (t1 < CARRY_MS) {
-      const u = t1 / CARRY_MS
+    // 第十轮：模具从画面外沿弧线飞到碗旁指定位置，完全到位后才进入端碗/倾倒。
+    if (t1 < FLY_MS) {
+      const u = t1 / FLY_MS
+      const e = u * u * (3 - 2 * u)
+      this.cake.position.lerpVectors(a.entryFrom, new THREE.Vector3(0, a.landingY, 0), e)
+      this.cake.position.y += .10 * Math.sin(Math.PI * e)
+      return
+    }
+    if (!a.landed) {
+      a.landed = true
+      this.cake.position.set(0, a.landingY, 0)
+      this.alignPanToTurntable(a.turntableTopY)
+      a.landedY = this.cake.position.y
+      mold = this.cake.getWorldPosition(new THREE.Vector3())
+      pourPos.set(mold.x - .2, mold.y + .25, mold.z)
+    }
+    const t2 = t1 - FLY_MS
+    if (t2 < CARRY_MS) {
+      const u = t2 / CARRY_MS
       const e = u * u * (3 - 2 * u)
       bowl.position.lerpVectors(a.home, pourPos, e)
       bowl.position.y += .06 * Math.sin(Math.PI * e)
       bowl.rotation.z = a.homeRot.z + TILT * e
+      this.alignPanToTurntable(a.turntableTopY)
       return
     }
-    const t2 = t1 - CARRY_MS
-    if (t2 < POUR_MS) {
-      const u = t2 / POUR_MS
+    const t3 = t2 - CARRY_MS
+    if (t3 < POUR_MS) {
+      const u = t3 / POUR_MS
       bowl.position.copy(pourPos)
       bowl.rotation.z = a.homeRot.z + TILT
       updateBowlFill(batter, a.level0 + (.008 - a.level0) * u)
-      this.cake.scale.y = Math.max(.02, targetScale * u)
-      this.updateBatterStream(bowl, mold)
+      this.setBatterScaleY(Math.max(.02, targetScale * u))
+      this.alignPanToTurntable(a.turntableTopY)
+      mold = this.cake.getWorldPosition(new THREE.Vector3())
+      this.updateBatterStream(bowl, mold, null, 0xf2e3bd, a.rim)
       return
     }
-    const t3 = t2 - POUR_MS
+    const t4 = t3 - POUR_MS
     this.hideBatterStream()
-    if (t3 < BACK_MS) {
-      const u = t3 / BACK_MS
+    if (t4 < BACK_MS) {
+      const u = t4 / BACK_MS
       const e = u * u * (3 - 2 * u)
       bowl.position.lerpVectors(pourPos, a.home, e)
       bowl.position.y += .05 * Math.sin(Math.PI * e)
       bowl.rotation.z = a.homeRot.z + TILT * (1 - e)
+      // 碗回位的同时模具飞回转盘原位，x/z 一并归零；高度仍贴着转盘。
+      this.cake.position.lerpVectors(new THREE.Vector3(0, a.landedY, 0), new THREE.Vector3(0, a.cakeHomeY, 0), e)
+      this.cake.position.y += .05 * Math.sin(Math.PI * e)
+      this.alignPanToTurntable(a.turntableTopY)
       return
     }
     this.finishPourIntoPan()
@@ -1513,14 +1598,22 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const bowl = this.bowlA.group
     bowl.position.copy(a.home)
     bowl.rotation.copy(a.homeRot)
+    this.cake.position.set(0, a.cakeHomeY, 0)
     updateBowlFill(this.bowlA.contents.finalBatter, .008)
     this.hideBatterStream()
-    if (this.whisk) this.whisk.visible = true
+    // 第十轮：倒料后不再需要打蛋器，先归位并保持隐藏。
+    // 若这里恢复可见，即使已归位，玩家仍会看到它从无到有闪一下。
+    // 下一次真正进入翻拌阶段时由 finishMeringuePour / onRestart 恢复显隐。
+    if (this.whisk) {
+      this.whisk.position.copy(this.whiskHome)
+      this.whisk.rotation.copy(this.whiskHomeRot)
+      this.whisk.visible = false
+    }
     this.cake.visible = true
     this.pan.visible = true
     this.setCakeAppearance(false)
-    // 消泡惩罚延续到成品：整个蛋糕长不高
-    this.cake.scale.y = 1 - (a.loss / 100) * 0.6
+    // 消泡惩罚延续到成品：蛋糕体长不高，模具保持完整高度
+    this.setBatterScaleY(1 - (a.loss / 100) * 0.6)
     const loss = Math.round(a.loss || 0)
     this.advancePhase({
       phase: 'bake',
@@ -1532,39 +1625,208 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     })
   },
 
+  // ---------- 第六轮补：蛋白霜倒入蛋黄糊（碗端过去往下倒） ----------
+  // 镜头跟随倒碗移动（只转向、不位移不缩放）→ 蛋白碗 bowlB 端到蛋黄碗左侧上方倾斜
+  // → 奶白色液柱 + 蛋白泡沫液面下降 + 蛋黄糊液面微涨 → 回正放回，再切到翻拌阶段。不可跳过，中断直接跳到结束态。
+  playPourMeringue() {
+    if (this._meringueAnim) return
+    const bowl = this.bowlB.group
+    const foam = this.bowlB.contents.foam
+    this._meringueAnim = {
+      start: Date.now(),
+      home: bowl.position.clone(),
+      homeRot: bowl.rotation.clone(),
+      rim: this.measureBowlRim(bowl),
+      level0: foam.userData.fill ? foam.userData.fill.level : .066
+    }
+    this._pouring = true
+    if (this.whisk) this.whisk.visible = false
+    this.bowlB.contents.peaks.visible = false
+    this.setData({ tip: '蛋白霜倒入蛋黄糊中…' })
+  },
+
+  advancePourMeringue(now) {
+    const a = this._meringueAnim
+    if (!a) return
+    // 倾倒角 -1.2rad(约-70°)：碗口沿朝向目标碗一侧，液柱从近目标侧的沿口挂下；
+    // 原来的 -1.75 会让沿口翻到碗身左下方，看起来像从碗底漏出来
+    const CARRY_MS = 800, POUR_MS = 900, BACK_MS = 700, TILT = -1.05
+    const elapsed = now - a.start
+    const bowl = this.bowlB.group
+    // 镜头跟随：每帧只把视线转向蛋白碗（位置钉死，不缩放），yaw/pitch 写回供 advanceCamera 使用
+    const focus = bowl.getWorldPosition(new THREE.Vector3())
+    focus.y += .05
+    this.camera.lookAt(focus)
+    this.yaw = this.camera.rotation.y
+    this.pitch = this.camera.rotation.x
+    const target = this.bowlA.group.position
+    // 蛋白碗端到蛋黄碗左侧上方倾倒（碗沿在碗口左上方，液柱向右下流入）
+    const pourPos = new THREE.Vector3(target.x - .14, target.y + .24, target.z)
+    const yolk = this.bowlA.contents.yolkBatter
+    const level0 = yolk.userData.fill ? yolk.userData.fill.level : .048
+    const land = new THREE.Vector3(target.x, target.y + level0 + .01, target.z)
+    const t1 = elapsed
+    if (t1 < CARRY_MS) {
+      const u = t1 / CARRY_MS
+      const e = u * u * (3 - 2 * u)
+      bowl.position.lerpVectors(a.home, pourPos, e)
+      bowl.position.y += .06 * Math.sin(Math.PI * e)
+      bowl.rotation.z = a.homeRot.z + TILT * e
+      return
+    }
+    const t2 = t1 - CARRY_MS
+    if (t2 < POUR_MS) {
+      const u = t2 / POUR_MS
+      bowl.position.copy(pourPos)
+      bowl.rotation.z = a.homeRot.z + TILT
+      updateBowlFill(this.bowlB.contents.foam, a.level0 * (1 - u))
+      updateBowlFill(yolk, level0 + (.056 - level0) * u)
+      this.updateBatterStream(bowl, null, land, 0xf7f3ea, a.rim)
+      return
+    }
+    const t3 = t2 - POUR_MS
+    this.hideBatterStream()
+    if (t3 < BACK_MS) {
+      const u = t3 / BACK_MS
+      const e = u * u * (3 - 2 * u)
+      bowl.position.lerpVectors(pourPos, a.home, e)
+      bowl.position.y += .05 * Math.sin(Math.PI * e)
+      bowl.rotation.z = a.homeRot.z + TILT * (1 - e)
+      return
+    }
+    this.finishMeringuePour()
+  },
+
+  finishMeringuePour() {
+    const a = this._meringueAnim
+    if (!a) return
+    this._meringueAnim = null
+    this._pouring = false
+    this._defaultView = false
+    const bowl = this.bowlB.group
+    bowl.position.copy(a.home)
+    bowl.rotation.copy(a.homeRot)
+    this.hideBatterStream()
+    // 原 onFoldTap 的瞬间收尾移到这里：蛋白碗清空，蛋黄碗切换为拌匀面糊
+    ;['whites', 'foam', 'peaks'].forEach((k) => { this.bowlB.contents[k].visible = false })
+    this.bowlA.contents.yolkBatter.visible = false
+    this.bowlA.contents.finalBatter.visible = true
+    if (this.whisk) this.whisk.visible = true
+    this.stirAngle = 0
+    this._stirMotionAngle = 0
+    this._lastStirAt = 0
+    this.defoamValue = 0
+    this.advancePhase({
+      phase: 'fold',
+      stirProgress: 0,
+      defoam: 0,
+      tip: '在碗里轻轻画圈翻拌，动作太快会消泡'
+    })
+  },
+
   ensureBatterStream() {
     if (this._batterStream) return this._batterStream
-    const count = 80
+    // 第六轮：等粗点串改为锥形渐变液柱网格。沿原抛物线取 21 个截面 × 8 个圆周点，
+    // 半径从碗沿粗口 0.018 线性收到落点细尾 0.005，叠加时间波动形成流体蠕动感。
+    const SEG = 20, RADIAL = 8
+    const count = (SEG + 1) * RADIAL
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3))
-    const material = new THREE.PointsMaterial({ color: 0xf2e3bd, size: .016, transparent: true, opacity: .96, depthWrite: false })
-    const points = new THREE.Points(geometry, material)
-    points.frustumCulled = false
-    points.visible = false
-    this.scene.add(points)
-    this._batterStream = { points, count }
+    const indices = []
+    for (let s = 0; s < SEG; s++) {
+      for (let r = 0; r < RADIAL; r++) {
+        const a = s * RADIAL + r
+        const b = s * RADIAL + (r + 1) % RADIAL
+        const c = (s + 1) * RADIAL + r
+        const d = (s + 1) * RADIAL + (r + 1) % RADIAL
+        indices.push(a, c, b, b, c, d)
+      }
+    }
+    geometry.setIndex(indices)
+    // 补2：先填一条默认竖直圆管再算法线，否则受光材质缺 normal 属性会渲染成黑色
+    const initPos = geometry.attributes.position
+    let iv = 0
+    for (let si = 0; si <= SEG; si++) {
+      const u = si / SEG
+      for (let ri = 0; ri < RADIAL; ri++) {
+        const a = ri / RADIAL * Math.PI * 2
+        initPos.setXYZ(iv++, Math.cos(a) * .02, u, Math.sin(a) * .02)
+      }
+    }
+    geometry.computeVertexNormals()
+    const material = new THREE.MeshStandardMaterial({ color: 0xf2e3bd, roughness: .5, transparent: true, opacity: .96, depthWrite: false })
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.frustumCulled = false
+    mesh.visible = false
+    this.scene.add(mesh)
+    this._batterStream = { mesh, seg: SEG, radial: RADIAL, thick: .02, thin: .006 }
     return this._batterStream
   },
 
-  updateBatterStream(bowl, mold) {
+  // 实测碗口半径与沿口高度（包围盒）：不同碗型不能共用写死的碗沿锚点，
+  // 否则液柱起点会落进碗身，看起来像从碗底直接倒出来。须在碗处于 upright 姿态时测量。
+  measureBowlRim(group) {
+    const box = new THREE.Box3().setFromObject(group)
+    const width = box.max.x - box.min.x
+    return { r: width * .5 * 1.02, top: (box.max.y - group.position.y) * .95 }
+  },
+
+  // target/color/rimLocal 为可选：target 覆盖落点（蛋白霜倒入用，落点是蛋黄碗液面），
+  // color 设液柱颜色，rimLocal 覆盖碗沿锚点（各碗实测值）。后三个不传时行为与第六轮版一致。
+  updateBatterStream(bowl, mold, target, color, rimLocal) {
     const s = this.ensureBatterStream()
-    const rim = bowl.localToWorld(new THREE.Vector3(.112, .078, 0))
-    const landY = mold.y + BATTER_CAKE_H * this.cake.scale.y + .012
-    const pos = s.points.geometry.attributes.position
-    const phase = (Date.now() % 1000) / 1000
-    for (let i = 0; i < s.count; i++) {
-      const u = ((i / s.count) + phase * 1.5) % 1
-      const x = rim.x + (mold.x - rim.x) * u
-      const z = rim.z + (mold.z - rim.z) * u
-      const y = rim.y + (landY - rim.y) * u * u
-      pos.setXYZ(i, x + Math.sin(i * 7.3) * .004, y, z + Math.cos(i * 5.1) * .004)
+    if (color) s.mesh.material.color.setHex(color)
+    const rimAnchor = rimLocal || { r: .112, top: .078 }
+    // 液柱中心线两段式（真实倒液：先贴内壁滑向低沿，再翻沿下落）：
+    // 段1 内壁滑行（u<0.4）：起点 P0 在可见内壁的液面高度（0.45r/0.75top），
+    //   控制点鼓向低沿侧壁（0.85r/0.35top），二次贝塞尔贴着内壁滑到沿口最低点，既有贴壁感又看得见。
+    // 段2 翻沿下落（u>=0.4）：沿口 → 目标，抛物线，上粗下细。
+    let lip = null, lipAngle = 0
+    for (let i = 0; i < 16; i++) {
+      const ang = i / 16 * Math.PI * 2
+      const p = bowl.localToWorld(new THREE.Vector3(Math.cos(ang) * rimAnchor.r, rimAnchor.top, Math.sin(ang) * rimAnchor.r))
+      if (!lip || p.y < lip.y) { lip = p; lipAngle = ang }
+    }
+    const outDir = new THREE.Vector3(lip.x - bowl.position.x, 0, lip.z - bowl.position.z).normalize()
+    // 出液点向外+向上抬出碗沿顶边，保证内壁段与下落段在沿口处视觉连续不断裂
+    lip.addScaledVector(outDir, s.thick * 1.1)
+    lip.y += s.thick * .3
+    const p0 = bowl.localToWorld(new THREE.Vector3(Math.cos(lipAngle) * rimAnchor.r * .45, rimAnchor.top * .75, Math.sin(lipAngle) * rimAnchor.r * .45))
+    const ctrl = bowl.localToWorld(new THREE.Vector3(Math.cos(lipAngle) * rimAnchor.r * .85, rimAnchor.top * .35, Math.sin(lipAngle) * rimAnchor.r * .85))
+    const tx = target ? target.x : mold.x
+    const ty = target ? target.y : mold.y + BATTER_CAKE_H * this.cake.scale.y + .012
+    const tz = target ? target.z : mold.z
+    const pos = s.mesh.geometry.attributes.position
+    const time = Date.now() / 1000
+    const SPLIT = .4
+    let v = 0
+    for (let si = 0; si <= s.seg; si++) {
+      const u = si / s.seg
+      let cx, cy, cz
+      if (u < SPLIT) {
+        const t = u / SPLIT, it = 1 - t
+        cx = it * it * p0.x + 2 * it * t * ctrl.x + t * t * lip.x
+        cy = it * it * p0.y + 2 * it * t * ctrl.y + t * t * lip.y
+        cz = it * it * p0.z + 2 * it * t * ctrl.z + t * t * lip.z
+      } else {
+        const t = (u - SPLIT) / (1 - SPLIT)
+        cx = lip.x + (tx - lip.x) * t
+        cz = lip.z + (tz - lip.z) * t
+        cy = lip.y + (ty - lip.y) * t * t
+      }
+      const r = (s.thick * (1 - u) + s.thin * u) * (1 + .08 * Math.sin(time * 10 + u * 6))
+      for (let ri = 0; ri < s.radial; ri++) {
+        const a = ri / s.radial * Math.PI * 2
+        pos.setXYZ(v++, cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r)
+      }
     }
     pos.needsUpdate = true
-    s.points.visible = true
+    s.mesh.geometry.computeVertexNormals() // 顶点每帧蠕动，法线跟着重算，保证受光正确
+    s.mesh.visible = true
   },
 
   hideBatterStream() {
-    if (this._batterStream) this._batterStream.points.visible = false
+    if (this._batterStream) this._batterStream.mesh.visible = false
   },
 
   // ---------- 任务三：烤箱门 + 模具飞入/飞出 ----------
@@ -1594,6 +1856,35 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     return this.oven.group.localToWorld(new THREE.Vector3(0, .125, front))
   },
 
+  // 第十一轮：镜头沿烤箱正面方向跟在蛋糕后 1.0m，并从蛋糕上方 0.72m 俯看。
+  ovenFollowView() {
+    const target = this.cake.getWorldPosition(new THREE.Vector3())
+    target.y += .04
+    const front = new THREE.Vector3(0, 0, 1)
+      .applyQuaternion(this.oven.group.getWorldQuaternion(new THREE.Quaternion()))
+      .normalize()
+    const position = target.clone().addScaledVector(front, 1.0)
+    position.y += .72
+    return { target, position }
+  },
+
+  // 蛋糕位置每帧变化；有插值时更新终点，无插值时直接贴住跟随机位。
+  updateOvenFollowView() {
+    if (!this._ovenFollow || !this.cake || !this.oven || !this.oven.group || !this.camera) return
+    const view = this.ovenFollowView()
+    if (this.cameraMove) {
+      this.cameraMove.to.copy(view.position)
+      this.cameraMove.toRotation.setFromRotationMatrix(
+        new THREE.Matrix4().lookAt(view.position, view.target, this.camera.up))
+    } else {
+      this.camera.position.copy(view.position)
+      this.camera.lookAt(view.target)
+      this.yaw = this.camera.rotation.y
+      this.pitch = this.camera.rotation.x
+      this.camera.updateMatrixWorld()
+    }
+  },
+
   playOvenIn() {
     if (this._ovenAnim) return
     // 记录蛋糕在转盘下的原始局部变换；出炉时要用它还原（此时蛋糕已挂在场景下，不能现取）。
@@ -1612,10 +1903,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       localScale: this._cakeHome.scale
     }
     this._ovenFocus = true
-    this.frameWork(true, PHASE_CAMERA_MS)
+    this._ovenFollow = true
     this.scene.attach(this.cake)
+    // 第九轮：进炉不再缩放蛋糕，保留第七轮的模具撑高补偿，避免模具被消泡高度压扁。
     a.from = this.cake.position.clone()
-    a.to = this.ovenWindowWorld(.26)
+    // 门口停在玻璃前方，避免原尺寸蛋糕穿门；关门时再隐藏。
+    a.to = this.ovenWindowWorld(.45)
+    this.frameWork(true, PHASE_CAMERA_MS)
     this.setData({ tip: '烤箱门打开，模具送入烤箱…' })
   },
 
@@ -1637,25 +1931,33 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       localScale: home.scale
     }
     this._ovenFocus = true
-    this.frameWork(true, PHASE_CAMERA_MS)
+    this._ovenFollow = true
     this.scene.attach(this.cake)
-    a.from = this.ovenWindowWorld(.26)
+    a.from = this.ovenWindowWorld(.45)
     a.to = home.parent.localToWorld(home.pos.clone())
     this.cake.position.copy(a.from)
-    this.cake.scale.setScalar(.001)
-    this.cake.visible = true
+    // 第九轮：全程保持原尺寸，开门到一半才显示，避免穿过关着的门。
+    this.cake.scale.copy(a.localScale)
+    // 同样保留模具撑高补偿，出炉全程模具都是完整圆筒。
+    this.cake.visible = false
+    this.frameWork(true, PHASE_CAMERA_MS)
     this.setData({ tip: '出炉：模具回到转盘…' })
   },
 
   advanceOvenAnim(now) {
     const a = this._ovenAnim
-    if (!a) return
+    if (!a) {
+      this.updateOvenFollowView()
+      return
+    }
     const OPEN_MS = 500, FLY_MS = 900, CLOSE_MS = 500, DOOR_OPEN = 1.75
     const elapsed = now - a.start
     const cake = this.cake
     if (elapsed < OPEN_MS) {
       const u = elapsed / OPEN_MS
       this.setOvenDoor(DOOR_OPEN * (u * u * (3 - 2 * u)))
+      if (a.kind === 'out' && u >= .45) cake.visible = true
+      this.updateOvenFollowView()
       return
     }
     const t2 = elapsed - OPEN_MS
@@ -1665,20 +1967,23 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.setOvenDoor(DOOR_OPEN)
       cake.position.lerpVectors(a.from, a.to, e)
       cake.position.y += .08 * Math.sin(Math.PI * e)
-      // 现有烤箱模型没有真实内腔（发光面与门玻璃只隔约 5mm），模具放不进去，
-      // 所以飞到窗口前缩小到消失；出炉时反向从小放大飞回转盘。
-      const k = a.kind === 'in' ? 1 - Math.max(0, (u - .55) / .45) : Math.min(1, u / .45)
-      cake.scale.setScalar(Math.max(.001, a.localScale.x * k))
+      // 第九轮：进出炉都不缩放；门前端点 + 关门/开门遮挡代替原来的缩小消失。
+      // 保留消泡造成的高度比例，不能用 setScalar 把蛋糕强行拉回等高。
+      cake.scale.copy(a.localScale)
+      this.updateOvenFollowView()
       return
     }
     const t3 = t2 - FLY_MS
     if (t3 < CLOSE_MS) {
       const u = t3 / CLOSE_MS
       this.setOvenDoor(DOOR_OPEN * (1 - u * u * (3 - 2 * u)))
-      if (a.kind === 'in') cake.visible = false
+      // 门快关上时隐藏，避免露出无内腔的烤箱；出炉时已在开门阶段显示。
+      if (a.kind === 'in' && u >= .75) cake.visible = false
+      this.updateOvenFollowView()
       return
     }
     this.finishOvenAnim()
+    this.updateOvenFollowView()
   },
 
   finishOvenAnim() {
@@ -1686,7 +1991,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (!a) return
     this._ovenAnim = null
     this.setOvenDoor(0)
-    this._ovenFocus = false
+    // 第八/九轮：入炉结束后继续在门口跟随；出炉结束才清除关注并回转盘。
+    this._ovenFocus = a.kind === 'in'
+    this._ovenFollow = a.kind === 'in'
     const cake = this.cake
     if (a.kind === 'in') {
       cake.visible = false
@@ -1697,6 +2004,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     cake.position.copy(a.localPos)
     cake.rotation.copy(a.localRot)
     cake.scale.copy(a.localScale)
+    // 第七轮：出炉归位后恢复模具撑高补偿（消泡时蛋糕体矮、模具完整）
+    this.setBatterScaleY(cake.scale.y)
     cake.visible = true
     this._cakeHome = null
     this.frameWork(true, PHASE_CAMERA_MS)
@@ -2220,11 +2529,24 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       const a = this._pourAnim
       this.bowlA.group.position.copy(a.home)
       this.bowlA.group.rotation.copy(a.homeRot)
+      if (Number.isFinite(a.cakeHomeY)) this.cake.position.set(0, a.cakeHomeY, 0)
       this._pourAnim = null
       this._pouring = false
       this._defaultView = false
       this.hideBatterStream()
       if (this.whisk) this.whisk.visible = true
+    }
+    // 第六轮补：蛋白霜倒入动画播到一半就重做本单时，把蛋白碗归位、恢复尖角显隐。
+    if (this._meringueAnim) {
+      const ma = this._meringueAnim
+      this.bowlB.group.position.copy(ma.home)
+      this.bowlB.group.rotation.copy(ma.homeRot)
+      this._meringueAnim = null
+      this._pouring = false
+      this._defaultView = false
+      this.hideBatterStream()
+      if (this.whisk) this.whisk.visible = true
+      if (this.data.phase === 'foldReady') this.bowlB.contents.peaks.visible = true
     }
     if (this._cakeHome) {
       // 蛋糕可能正飞在场景里或藏在炉内：按记录的原始局部变换挂回转盘。
@@ -2233,10 +2555,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.cake.position.copy(h.pos)
       this.cake.rotation.copy(h.rot)
       this.cake.scale.copy(h.scale)
+      // 第七轮：中断恢复后同步模具撑高补偿，避免模具半途缩放残留
+      this.setBatterScaleY(this.cake.scale.y)
       this._cakeHome = null
     }
     this._ovenAnim = null
     this._ovenFocus = false
+    this._ovenFollow = false
     this.setOvenDoor(0)
     clearTimeout(this.resultModalTimer)
     this.resultModalTimer = null
@@ -2283,7 +2608,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       if (egg.parent !== tray) tray.add(egg)
       egg.position.set([-0.06, -0.02, 0.02, 0.06][i] ?? 0, .032, 0)
       egg.rotation.set(0, 0, 0)
-      egg.scale.y = 1.3
+      egg.scale.set(1, 1.3, 1)
     })
     this.cake.visible = false
     this.pan.visible = true
@@ -2321,7 +2646,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.yaw = this.baseYaw
     this.pitch = this.basePitch
     this.resetRosetteMotion(true)
-    this.cake.scale.y = 1
+    this.setBatterScaleY(1)
     if (this.decoGroup) {
       disposeScene(this.decoGroup)
       this.decoGroup.clear()
@@ -2449,7 +2774,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (DEBUG_TOUCH) this.noteDebug('start', t, null, '已取坐标')
     this._last = {x:t.x,y:t.y}
     this.gesture = null
-    if (this.cameraPhase !== this.data.phase || this.cameraMove) this.frameWork(false)
+    // 第十四轮：组装阶段按用户当前看到的画面做命中。若在这里 frameWork(false)，
+    // 镜头会在按下瞬间跳到新机位，旧坐标落空、手势变 view，快速拖动就挤不出奶油。
+    if ((this.cameraPhase !== this.data.phase || this.cameraMove) && !this.isAssemblyPhase()) this.frameWork(false)
     if (this.data.decorPanelOpen) {
       const placing = this.beginDecorDrag(t)
       this.gesture = { kind: placing ? 'decorPlace' : 'view', start: { x: t.x, y: t.y }, phase: this.data.phase }
@@ -2617,6 +2944,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.finishPhaseTransition()
     // 任务二/三：动画播到一半就离开，直接跳到结束态，保证存下的断点是完整阶段。
     if (this._pourAnim) this.finishPourIntoPan()
+    if (this._meringueAnim) this.finishMeringuePour()
     if (this._ovenAnim) this.finishOvenAnim()
     // 从操作台直接返回会销毁页面，onHide 不保证触发；销毁前保存未结算单
     this.saveCheckpoint()
@@ -2630,6 +2958,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.finishPhaseTransition()
     // 任务二/三：动画播到一半切后台，直接跳到结束态，回来不用重看一遍。
     if (this._pourAnim) this.finishPourIntoPan()
+    if (this._meringueAnim) this.finishMeringuePour()
     if (this._ovenAnim) this.finishOvenAnim()
     this.onTouchEnd({ type: 'touchcancel' })
     // 只停帧、存进度，不做任何状态重置；回来自动接着做
@@ -2876,10 +3205,12 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this._disposed = true
     // 任务二/三：动画对象与液柱随页面一起释放
     this._pourAnim = null
+    this._meringueAnim = null
     this._ovenAnim = null
     this._pouring = false
     this._defaultView = false
     this._ovenFocus = false
+    this._ovenFollow = false
     this.hideBatterStream()
     clearTimeout(this.paperTimer)
     clearTimeout(this.transitionTimer)
