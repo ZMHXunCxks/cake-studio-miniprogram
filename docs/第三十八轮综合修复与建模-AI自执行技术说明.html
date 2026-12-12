@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>第三十八轮综合修复与建模-AI自执行技术说明</title>
+<style>  @page { size: A4; margin: 15mm 13mm; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.68; color: #1f2328; }
+  h1 { font-size: 19pt; color: #0b3d63; border-bottom: 2.5px solid #0b3d63; padding-bottom: 8px; margin-bottom: 6px; }
+  h2 { font-size: 14pt; color: #0b3d63; margin-top: 22px; border-left: 5px solid #0b3d63; padding-left: 9px; page-break-after: avoid; }
+  h3 { font-size: 12pt; color: #14507f; margin-top: 15px; page-break-after: avoid; }
+  h4 { font-size: 11pt; color: #14507f; margin-top: 12px; page-break-after: avoid; }
+  p { margin: 7px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 9.2pt; page-break-inside: avoid; }
+  th { background: #e8eef5; color: #0b3d63; border: 1px solid #b8c8da; padding: 5px 7px; text-align: left; }
+  td { border: 1px solid #c8d4e0; padding: 5px 7px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f7fafc; }
+  code { background: #eef2f6; padding: 1px 5px; border-radius: 3px; font-family: Consolas, monospace; font-size: 9.2pt; color: #a0321e; }
+  pre { background: #1f2933; color: #e6edf3; padding: 10px 12px; border-radius: 5px; overflow-x: auto; font-family: Consolas, monospace; font-size: 8.6pt; line-height: 1.5; page-break-inside: avoid; white-space: pre-wrap; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  blockquote { background: #f0f7ff; border-left: 5px solid #0b3d63; padding: 9px 13px; margin: 12px 0; color: #33415a; page-break-inside: avoid; }
+  ul, ol { margin: 7px 0 7px 22px; padding: 0; }
+  li { margin: 3px 0; }
+  hr { border: none; border-top: 1px solid #d5dde5; margin: 18px 0; }
+  a { color: #0b3d63; }
+  img { max-width: 100%; max-height: 420px; object-fit: contain; border: 1px solid #c8d4e0; border-radius: 4px; margin: 8px 0 4px; page-break-inside: avoid; }
+  .figcap { font-size: 9pt; color: #5a6b7d; margin: 2px 0 14px; }
+</style>
+</head>
+<body>
+<h1>第三十八轮综合修复与建模 · AI 自执行技术说明</h1>
+<p>2026-12-12　　执行方：Codex（GPT-6.3 Astra 高）　　监督方：WorkBuddy　　状态：<b>用户已授权直接执行，无需再确认</b></p>
+<blockquote>本轮用户一次性提出 12 项。分工：第 1 项（省 token 工具部署到 Codex）+ 第 4~12 项由本文件驱动执行；<b>第 2 项（切蛋糕金黄/气孔）见单独 PDF，直接执行</b>；<b>第 3 项（上线/云端/包体积）见单独 PDF，本轮只出文档不执行</b>。每项都保留【用户原话】+【监督总结的执行话语】+【代码锚点】+【验收标准】。</blockquote>
+<hr>
+<h2>执行铁律（先读，违反即不算完成）</h2>
+<ol><li><b>先备份后动手</b>：按第零节完成 git commit + push 并验证远端一致，写 <code>build/r38-20261212/codex/backup-audit.json</code>，备份没成功不准改任何代码。</li><li><b>先取证再改</b>：每项先用只读探针确认现状（能截图就截图），再改；改前改后同方法对照，贴数字。</li><li><b>存档双槽红线</b>：真实槽 <code>1487820085</code>（4900 金币/6 级/20 单/22 件，SHA <code>3207ebfd</code>）绝对不动；只允许用测试槽 <code>2024742840</code>（4387 金币）取证，每组逐键还原 <code>RESTORE-OK keys=2 globalSave=一致</code>。</li><li><b>审美二次加工授权</b>：用户明确授权 Codex 用「UI 设计系统」+ 你的审美对本文件的执行话语和 PDF 里的视觉描述做<b>二次精修</b>，但<b>只改用户点名的项，其他一律不动</b>。</li><li><b>功能零退化</b>：R25~R37 全部适用回归实跑贴数字，与 R37 一致；任何一项退化不算完成。</li><li><b>不 commit/push/打包/发布</b>（第零节用户唯一授权的备份提交除外）；截图存 <code>build/r38-20261212/codex/</code> 与 <code>build/screen-captures/</code>，不放桌面。</li><li><b>真机未测如实标</b>，不得声称真机通过。</li><li><b>不主动扩大范围</b>：清单外发现只写看板「待确认」栏，不改代码、不追问。</li><li><b>做完为止</b>：用户已说「搞完为止不用问我了」，期间不要停下来等确认；遇到实测做不到或有分支，选安全的默认路径继续，并在交付时说明。</li></ol>
+<hr>
+<h2>第零节 · 备份先行（动手前必须完成）</h2>
+<p>当前工作区状态（监督已核实）：HEAD <code>5497cba</code>（R37 前回退点），R37 的 UI 改动未提交——6 个 wxss/wxml 改动 + 6 张新增商品图（<code>miniprogram/images/shop/*.jpg</code>）。</p>
+<p>执行：</p>
+<ol><li>精确 <code>git add</code>：<b>仅</b>上述 6 个已改样式/结构文件 + 6 张商品图 + 本轮 3 份 PDF 与 md 任务书。<b>禁止 <code>git add -A</code></b>（会把 240+ 探针脚本、报告、截图推上 GitHub）。</li><li>commit 信息：<code>backup: R37 UI 完成态 + R38 前回退点</code>。</li><li>push 到 <code>origin visual-reproduction-v21</code>，用 <code>git ls-remote origin visual-reproduction-v21</code> 验证本地 HEAD 与远端一致。</li><li>写 <code>backup-audit.json</code>（提交哈希、远端哈希、文件清单、一致判定）。</li><li>main 分支 ahead 4 不要碰。备份失败 → 停下报告，不准改代码。</li></ol>
+<hr>
+<h2>第 1 项 · 把省 token 工具部署到 Codex（每个对话/项目都要用）</h2>
+<p><b>【用户原话】</b>「先去找github上省token的项目和方法部署到codex中，要求订阅量认可度高的，不用问我意见直接部署就行，用codex给自己部署，你来审核，每个对话和项目都要用到这个项目或者方法。」</p>
+<p><b>【监督调研结论】</b> GitHub 实测候选：<code>ranxianglei/billion-context</code> 星 1519 但主仓许可非标准、部分接入走证书中间人且有已知元数据泄漏缺陷 → <b>不采用</b>。选定 <b>rtk（rtk-ai/rtk，GitHub 约 89.6k 星，Apache-2.0 内核可选）+ caveman</b> 组合：</p>
+<ul><li>rtk 是单一 Rust 二进制，压缩命令输出（git/grep/cat/测试等 100+ 命令省 60~90%），零 config，Codex 原生 hook 集成。</li><li>caveman 压缩模型输出文案（lite/full/ultra 三级），覆盖 Codex 等 34+ 工具。</li></ul>
+<p><b>【执行话语】</b></p>
+<ol><li>用 Codex 自己的终端为 Codex 安装：<code>winget install rtk-ai.rtk</code>（Windows）；或 Git Bash 下 <code>curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_EDITION=oss sh</code>（选 Apache-2.0 版，避免 Pro 授权）。不购买任何服务。</li><li><code>rtk init -g --codex</code> 安装 Codex hook；验证 <code>rtk --version</code>、<code>rtk gain</code> 能出统计。</li><li>把 rtk + caveman 的启用方式写进 <code>AGENTS.md</code> 的「AI 接手入口」一节（追加，不覆盖），确保<b>以后每个对话、每个项目</b>的 Codex 都默认走这套省 token 方法；写清「读大文件先 Grep 定位行号再 Read 片段，搜索带 head_limit」的项目既有规则与 rtk 互补。</li><li>若 <code>rtk init -g --codex</code> 在本机 Codex 桌面版不支持 hook，退而求其次：在 AGENTS.md 固化等价的省 token 规则（先 Grep 后 Read、只读片段、压缩报告、日志只提关键行），并如实说明 rtk 未能原生接入。</li><li>写 <code>build/r38-20261212/codex/token-tool-audit.json</code>：安装方式、版本、是否接入、验证命令输出、回退说明。</li></ol>
+<p><b>【验收】</b> <code>rtk --version</code> 与 <code>rtk gain</code> 有真实输出；AGENTS.md 追加了可被后续对话读到的方法；审计 JSON 落盘；未购买服务、未改产品逻辑。</p>
+<hr>
+<h2>第 4 项 · 磕鸡蛋动画与蛋液消失</h2>
+<p><b>【用户原话】</b>「磕鸡蛋的动画没了，而且磕鸡蛋到碗里的鸡蛋也不见了。」</p>
+<p><b>【代码锚点】</b> <code>kitchen.js:1136</code>（磕蛋时隐藏碗边鸡蛋）、<code>kitchen.js:1195-1213</code>（eggsLeft 递减）、<code>kitchen.js:1072-1084</code>（备料阶段鸡蛋从蛋托飞到碗边）、<code>finishing.js</code> 分蛋阶段文案 1211 附近。</p>
+<p><b>【执行话语】</b> 先用只读探针复现分蛋阶段：确认磕蛋时鸡蛋是否瞬间隐藏、碗里是否看不到蛋液/蛋黄变化。修复目标：恢复「可见的磕蛋动作 + 蛋液进入对应碗的可视反馈」，且 eggsLeft、秤读数、完成判定按现有规则不变。改前改后同状态截图对照；分蛋 4 枚全过程的回归数字与 R37 一致。</p>
+<p><b>【验收】</b> 4 枚逐枚磕蛋均有动画和入碗可视变化；eggsLeft 4→0、读数同步；R25~R37 分蛋相关回归全过。</p>
+<hr>
+<h2>第 5 项 · 倒扣冷却/脱模穿模闪烁</h2>
+<p><b>【用户原话】</b>「这个环节之前的反转脱模环节容易穿模卡出一种闪烁画面。」</p>
+<p><b>【代码锚点】</b> <code>kitchen.js:1583-1634</code>（碗倾斜/倒料动画与 whisk 归位）、<code>kitchen.js:1606/1624</code>（rotation.z 插值与复位）、倒扣冷却注释在 kitchen.js 冷却段；模具与蛋糕的父子变换见 <code>core/kitchen-assets.js</code>。</p>
+<p><b>【执行话语】</b> 定位倒扣→冷却→翻回→脱模期间的穿模/闪烁来源（警惕：两个 coplanar 面 z-fighting、父节点变换未同步、动画插值跳变、visible 误切换）。修法优先调深度偏移/渲染顺序或动画分段，不改烘焙工艺顺序。改前改后同帧截图与连续帧序列对照，证明闪烁消失。</p>
+<p><b>【验收】</b> 连续录帧/多帧截图无穿模闪烁；冷却脱模流程与数字不变；相关回归全过。</p>
+<hr>
+<h2>第 6 项 · 欣赏态 UI 上下分配不均</h2>
+<p><b>【用户原话】</b>「这个画面ui有点分配不均衡，就是下面太空了上面又太密集了。」</p>
+<p><b>【代码锚点】</b> <code>kitchen.wxml:390-394</code>（admire-bar 三按钮）、<code>kitchen.wxss</code> 的 <code>.admire-<i></code>、<code>.hud-</i></code>；样式链 <code>bakery-theme.wxss</code> 双 class 选择器优先级高于页面单 class（R37 已踩过此坑）。</p>
+<p><b>【执行话语】</b> 按「UI 设计系统」审美：8pt 网格、44px 最小触控区、统一圆角/字重分级、留白均衡。把顶部拥挤的三按钮与步骤条、底部大片空白重新分配——可把部分控件下移或增大底部信息区（如订单摘要/评分回看），但<b>文案语义、按钮功能、3D 画面尺寸逻辑不变</b>。改前改后同状态截图 + 控件位置/间距数字对照；按钮不得挤压 canvas。</p>
+<p><b>【验收】</b> 上下视觉重量明显更均衡；canvas 不遮挡不溢出；R37 视觉对照的既有数字不退化。</p>
+<hr>
+<h2>第 7 项 · 试夹心蛋糕与游戏内不一致（依赖第 2 项）</h2>
+<p><b>【用户原话】</b>「这个试夹心的蛋糕和游戏内的画面不一样，等第2优化完之后再根据实际蛋糕来优化第七项。」</p>
+<p><b>【执行话语】</b> 排在<b>第 2 项完成之后</b>。先取第 2 项优化后的真实蛋糕外观（顶冠、金黄表面、切面气孔），再比对 <code>preview.js</code> / <code>core/scene-decor.js</code> 的试摆蛋糕模型与夹心显示，让试摆画面与游戏内成品一致。仅改试摆表现层，不动商品键/购买状态/游戏内模型。<b>若第 2 项改法导致外观基准变化，以第 2 项落地后的实际蛋糕为准重新取基准。</b></p>
+<p><b>【验收】</b> 试摆成品与游戏内成品同视角截图一致；商品键与存档状态不变；试摆 6/6、奶龙 5/5 回归通过。</p>
+<hr>
+<h2>第 8 项 · 花与袋子重新建模（精致高级，背景不变）</h2>
+<p><b>【用户原话】</b>「这个花和袋子要重新建模，让codex去构思如何建模，要精致高级，可以采用业内的方法，但是背景不要变换，想办法达成吧。」</p>
+<p><b>【参考图】</b> <code>build/</code> 中用户提供的三盆悬挂绿植（薄荷/迷迭香/雏菊）照片 + 米色帆布托特袋挂图；对应现有 <code>core/plant-decor.js</code> 的 <code>addPlant</code>、<code>buildPackage</code>、袋子模型。</p>
+<p><b>【执行话语】</b> Codex 自行构思建模方案（业内方法：参数化叶片/花瓣阵列、布料袋的褶皱法线与厚度、PBR 粗糙度分层、程序化贴图），目标是比现状更精致高级。<b>背景（厨房墙面、木桌、光线、场景布局）一律不变</b>，只替换花/袋模型本身；不新增外部图片素材（用程序化建模+AI贴图，符合零成本约束）；不碰商品键与购买状态。改前改后同视角截图对照，说明用了哪些建模手法。</p>
+<p><b>【验收】</b> 花/袋观感明显升级；背景逐像素/截图对照无变化；试摆、背景装饰回归全过；无新图片依赖。</p>
+<hr>
+<h2>第 9 项 · 挪动物体时摄像机不转</h2>
+<p><b>【用户原话】</b>「目前的问题是：挪动的时候摄像机不会转动，画面动不了，物体可以动。」</p>
+<p><b>【代码锚点】</b> <code>kitchen.js:2814-2886</code>（手势分发：decorPlace / view / bagDrag）、<code>kitchen.js:2886</code> 的 <code>dragCamera</code>、<code>kitchen.js:958-1044</code>（视图/装饰视角计算）、<code>onTouchMove</code>。</p>
+<p><b>【执行话语】</b> 在背景装饰「改位置」拖动模式下，物体能动但摄像机锁死。修复目标：让移动物体时摄像机跟随/可转动（或提供明确的视角切换入口），画面随之更新；不得破坏装饰放置命中判定与存档 artPositions。改前改后手势序列截图对照。</p>
+<p><b>【验收】</b> 拖动时画面随摄像机更新；装饰位置保存/还原正确；背景装饰相关回归通过。</p>
+<hr>
+<h2>第 10 项 · 该页面不该出现「查看结果」</h2>
+<p><b>【用户原话】</b>「这个页面不能出现查看结果。」</p>
+<p><b>【代码锚点】</b> <code>kitchen.wxml:391-394</code>（admire-bar 含「再看结果」）、<code>finishing.js:618/630</code>（admireMode 与 resultModal 切换）。</p>
+<p><b>【执行话语】</b> 核对该截图所处阶段（欣赏态/背景装饰态），在该阶段隐藏「查看结果/再看结果」入口，只保留用户应有的出口（继续下一单/回到主界面等）。不改评分与结算逻辑，只改该状态下按钮显隐。改前改后同状态截图对照。</p>
+<p><b>【验收】</b> 该页面不再出现「查看结果/再看结果」；其它阶段的查看结果仍正常；评分相关回归全过。</p>
+<hr>
+<h2>第 11 项 · 画面前 3 秒搅拌工具闪烁</h2>
+<p><b>【用户原话】</b>「这个画面前3秒钟有一个闪烁，就是有个搅拌的工具突然闪烁需要修复。」</p>
+<p><b>【代码锚点】</b> <code>kitchen.js:512-522</code>（whisk/spatula 初始化）、<code>kitchen.js:1393-1408</code>（whisk 归位与旋转）、<code>kitchen.js:1536/1631-1634/1667</code>（whisk.visible 切换）、<code>bowl-fill.js</code>。</p>
+<p><b>【执行话语】</b> 复现进入该阶段前 3 秒的逐帧画面，定位闪烁源（visible 频繁切换 / 两个工具交替显示 / 初始化竞态）。修复目标：前 3 秒内搅拌工具显示稳定、无突然闪烁；画圈搅拌本身的手感不变。改前改后同起点帧序列对照。</p>
+<p><b>【验收】</b> 连续帧无闪烁；画圈 8/8、三阶段各 8/8 回归通过。</p>
+<hr>
+<h2>第 12 项 · 交付方式总约定</h2>
+<p><b>【用户原话】</b>「你只负责把问题整理包括原话和你总结优化过给ai执行的话语，然后执行直到完成，这所有的问题都要结合 UI 设计系统 和 codex 的审美来执行，也就是已让codex二次修改我的话语和你出的pdf中的审美，只修改我说的其他不要改。」</p>
+<p><b>【执行话语】</b> Codex 收到本任务书后：① 每一项先按【用户原话】核对我的总结是否跑偏，跑偏以原话为准；② 用你的审美对执行话语里的视觉描述做二次精修，但只动用户点名的项；③ 逐项执行直到完成，不要中途停下来等我确认；④ 每项交付贴改前改后数字/截图与回归结果。</p>
+<hr>
+<h2>全局验收红线（汇总）</h2>
+<ul><li>R25~R37 全部适用回归实跑贴数字，与 R37 一致：抹面 7/7、挤花装饰 9/9、R26 9/9、袋缘 10/10、试摆 6/6、奶龙 5/5、评分 10/10、袋子 4/4、金黄 3/3、朝向 5/5、减负 4/4、画圈 8/8、三阶段各 8/8、R36 15/15、R37 全部按钮对照数字。</li><li>存档双槽：真实槽 4900 金币不动；测试槽逐键 RESTORE-OK。</li><li>起止哈希：改的文件逐行可解释，禁改清单不动（core/ 禁改文件除非本任务书点名，且需先写看板说明）。</li><li>HEAD 备份点、远端一致；R38 本身改动不 commit/push/打包/发布。</li><li>看板第三节追加 R38 行，不覆盖历史；真机未测如实标。</li></ul>
+<h2>附录 · 代码锚点与探针路径</h2>
+<ul><li>磕蛋：<code>kitchen.js:1136,1195-1213,1072-1084</code></li><li>脱模闪烁：<code>kitchen.js:1583-1634</code></li><li>切蛋糕材质：<code>core/cake-geometry.js:10-42</code>、<code>core/kitchen-assets.js:18-36</code>（第 2 项单独 PDF 详述）</li><li>欣赏态 UI：<code>kitchen.wxml:390-394</code>、<code>kitchen.wxss</code>、<code>styles/bakery-theme.wxss</code></li><li>摄像机/手势：<code>kitchen.js:2814-2886,958-1044</code></li><li>搅拌工具：<code>kitchen.js:512-522,1393-1408,1536,1631-1634,1667</code></li><li>证据目录：<code>build/r38-20261212/codex/</code>；截图 <code>build/screen-captures/</code></li></ul>
+</body>
+</html>

@@ -21,4 +21,15 @@
 .shop-empty {text-align:center;padding:60rpx 0;color:#7b705d;font-size:25rpx}
 
 .try-btn{margin-bottom:12rpx;padding:14rpx 10rpx;text-align:center;font-size:23rpx;border:1px solid #a8b799;border-radius:12rpx;color:#425d4b;background:#f1f4e9;white-space:nowrap}
-.shop-hint{font-size:21rpx;color:#7b705d;margin:0 4rpx 16rpx}
+.shop-hint{font-size:var(--caption);line-height:1.5;margin:0 4rpx var(--wide)}
+.shop-title{letter-spacing:2rpx}
+.shop-coins{font-size:var(--body);padding:var(--inset) var(--wide);border-radius:var(--pill);background:rgba(237,196,124,.1)}
+.shop .tabs,.card{border-radius:var(--card)}
+.tab{font-size:var(--body);line-height:1.3;padding:var(--section) 0;white-space:nowrap}
+.card{gap:var(--gap);padding:var(--section) var(--wide)}
+.card-name{font-size:var(--action);letter-spacing:1rpx}
+.card-sub,.owned-tag{font-size:var(--caption)}
+.card-actions{width:236rpx;text-align:center}
+.buy-btn,.try-btn{display:flex;justify-content:center;align-items:center;box-sizing:border-box;padding:var(--gap) var(--inset)}
+.try-btn{font-size:var(--body);min-height:64rpx;margin-bottom:var(--gap)}
+.buy-btn{font-size:var(--action);min-height:76rpx;font-variant-numeric:tabular-nums}

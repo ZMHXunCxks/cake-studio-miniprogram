@@ -1,3 +1,4 @@
+@import "../../styles/bakery-theme.wxss";
 page{height:100%;overflow:hidden}
 .home{position:fixed;inset:0;overflow:hidden;color:#fff1db;background:#2b1d16}
 .home-bg,.home-scrim{position:absolute;inset:0;width:100%;height:100%}
@@ -24,5 +25,13 @@ page{height:100%;overflow:hidden}
 .shop-enter{flex:1;text-align:center;background:rgba(246,239,220,.08);border:1px solid rgba(235,225,198,.4);color:#f6e7cb}
 
 .starter-reward{position:absolute;z-index:10;left:28rpx;right:28rpx;top:90rpx;display:flex;align-items:center;gap:14rpx;background:#fff6e4;color:#4f4c33;border:1px solid #d5b577;border-radius:18rpx;box-shadow:0 8rpx 30rpx rgba(0,0,0,.2);padding:20rpx 22rpx}.starter-reward>view:first-child{flex:1}.notice-title{font-size:25rpx;font-weight:600}.notice-sub{font-size:20rpx;margin-top:7rpx;color:#8a7958}.reward-dismiss{flex:none;font-size:22rpx;padding:14rpx 12rpx;color:#597153}
+.shop-rating{border-radius:var(--card);padding:var(--section) var(--gutter);box-shadow:0 8rpx 24rpx rgba(43,29,22,.22)}
+.rating-heading,.notice-title{font-size:var(--body)}
+.rating-note,.stat-label,.rating-heading .rating-denominator,.coin-badge>text:last-child{font-size:var(--caption)}
+.level-badge{letter-spacing:1rpx;font-weight:500;background:rgba(36,43,34,.84)}
+.home-actions{align-items:center;gap:var(--wide)}
+.enter,.shop-enter{min-height:120rpx;border-radius:var(--card);font-size:var(--heading);padding:var(--wide) var(--gutter);transition:transform .12s}
+.shop-enter{min-height:104rpx;font-size:var(--action)}
+.shop-enter>view::before{content:"";display:inline-block;width:23rpx;height:18rpx;border:3rpx solid currentColor;border-top-width:7rpx;border-radius:5rpx;margin-right:var(--gap);vertical-align:-2rpx}
 @media(max-height:600px){.home-content{padding-top:18rpx}.brand{padding-bottom:16rpx;min-height:72rpx}.brand-title{font-size:52rpx}.shop-rating{padding:18rpx 22rpx}.rating-heading{padding-bottom:12rpx}.rating-stats{margin-top:14rpx}.stat-num{font-size:32rpx}.enter,.shop-enter{min-height:96rpx;padding:13rpx 16rpx;font-size:27rpx}}
 @media(max-height:450px){.brand{min-height:58rpx;padding:10rpx 0}.shop-rating{padding:13rpx 20rpx}.stat-label{margin-top:5rpx}.rating-stats{margin-top:10rpx}}

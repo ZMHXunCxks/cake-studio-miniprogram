@@ -146,7 +146,7 @@
       >加一枚鸡蛋</view>
 
       <view class="weigh-actions">
-        <view class="mini-btn" bindtap="onDiscard">倒掉重称</view>
+        <view class="mini-btn discard" bindtap="onDiscard">倒掉重称</view>
         <view class="mini-btn primary" bindtap="onConfirmIngredient">{{currentConfirmed ? '已确认' : '确认这份'}}</view>
       </view>
     </block>

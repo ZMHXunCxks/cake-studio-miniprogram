@@ -1,4 +1,18 @@
-/* Shared bakery palette for kitchen, shop and product preview. */
+/* R37 共享设计规范（rpx）
+   字号：辅助 22 / 正文 26 / 主按钮 28 / 标题 32；主操作字重 600。
+   圆角：控件 16 / 卡片 20 / 胶囊 999。
+   间距：控件内 8、12 / 控件间 12、16 / 区块间 20、24。
+   色阶：米白 #fffdf8 / 绿 #425d4b / 金 #edc47c；用同色透明层区分状态。
+*/
+.home,.shop,.stage,.preview-page{
+  --caption:22rpx;--body:26rpx;--action:28rpx;--heading:32rpx;
+  --control:16rpx;--card:20rpx;--pill:999rpx;
+  --inset:8rpx;--gap:12rpx;--wide:16rpx;--section:20rpx;--gutter:24rpx;
+  --cream:#fffdf8;--leaf:#425d4b;--honey:#edc47c;
+  --shine:linear-gradient(165deg,rgba(255,253,248,.31),rgba(237,196,124,0) 68%,rgba(56,43,34,.06));
+  --raised:0 4rpx 12rpx rgba(43,29,22,.24),inset 0 1rpx 0 rgba(255,253,248,.32);
+  --rim:inset 0 0 0 1rpx rgba(255,253,248,.28);
+}
 .shop.shop,.stage.stage,.preview-page.preview-page{background:#2b1d16;color:#fff1db}
 .shop.shop{background:#2b1d16}
 .shop .shop-bg{position:absolute;inset:0;width:100%;height:100%;opacity:.48;pointer-events:none;z-index:0}
@@ -79,3 +93,56 @@
 .preview-page .back-button{background:#edc47c;color:#302d20}
 .preview-page .preview-loading{background:#243126;color:#fff1db;border:1rpx solid rgba(245,224,188,.3)}
 .preview-page .swatch{border-color:#d2bb91}
+
+.stage .hud-item,.stage .view-choice,.stage .op-btn,.stage .mini-btn,.stage .color-item,
+.shop .tab,.shop .try-btn,.shop .buy-btn,.preview-page .choice,.preview-page .chip,.preview-page .preview-tools>view{
+  border-radius:var(--control);font-weight:500;transition:transform .12s,filter .12s
+}
+.stage .hud-item,.stage .view-choice,.stage .mini-btn,.stage .op-btn,.shop .try-btn,.shop .tab,
+.preview-page .preview-tools>view,.preview-page .chip,.preview-page .choice{
+  background:linear-gradient(160deg,rgba(255,253,248,.065),rgba(255,253,248,0)),rgba(66,93,75,.39);
+  border-color:rgba(255,253,248,.26);color:var(--cream)
+}
+.preview-page .preview-tools>view{box-shadow:var(--rim)}
+.stage .hud-btn-ghost,.stage .mini-btn.clear-btn,.stage .mini-btn.undo-deco,.stage .mini-btn.discard,
+.preview-page .preview-tools .preview-undo,.preview-page .preview-tools .preview-clear{
+  color:rgba(255,233,201,.95);background:rgba(237,196,124,.10);border-color:rgba(237,196,124,.46)
+}
+.stage .op-done,.shop .buy-btn.owned{background:var(--leaf);color:var(--cream)}
+.stage .buy-material,.stage .op-disabled,.shop .buy-disabled{background:rgba(255,253,248,.07);color:rgba(255,253,248,.65)}
+.home .enter,.stage .op-main,.stage .mini-btn.primary,.stage .result-next,.stage .admire-next,
+.shop .buy-btn,.stage .hud-selected,.stage .view-choice.selected,.shop .tab-active{
+  background:var(--shine),var(--honey);color:#302d20;border:1rpx solid rgba(237,196,124,.86);
+  box-shadow:var(--raised);font-weight:600;letter-spacing:1rpx
+}
+.stage .op-main.op-disabled,.stage .primary.op-disabled,.shop .buy-btn.buy-disabled{
+  background:#4d4539;color:rgba(255,253,248,.62);border-color:transparent;box-shadow:none
+}
+.shop .buy-btn.owned{box-shadow:var(--rim);border-color:transparent}
+.stage .step{color:rgba(255,253,248,.65);border:0}
+.stage .step-done{color:#c4d0a4}
+.stage .step-current{color:var(--honey);font-weight:700}
+.stage .step::before{
+  content:"";display:inline-block;flex:none;width:7rpx;height:7rpx;box-sizing:border-box;
+  border-radius:var(--pill);border:1rpx solid currentColor;margin-right:5rpx
+}
+.stage .step-done::before,.stage .step-current::before{background:currentColor}
+.stage .step-current::before{width:14rpx}
+.stage .hud-tip,.preview-page .caption,.shop .shop-hint,.home .rating-note{color:rgba(255,253,248,.77)}
+.stage .admire-home,.stage .admire-reopen,.stage .result-home,.stage .result-admire,.home .shop-enter,.preview-page .back-button{
+  background:linear-gradient(155deg,rgba(255,253,248,.085),rgba(255,253,248,0)),rgba(66,93,75,.53);
+  color:var(--cream);border:1rpx solid rgba(255,253,248,.43);font-weight:500
+}
+.stage .admire-next::before,.stage .result-next::before,.preview-page .back-button::before,.shop .try-btn::before{
+  content:"";display:inline-block;width:10rpx;height:10rpx;border-top:3rpx solid currentColor;
+  border-right:3rpx solid currentColor;transform:rotate(45deg);margin-right:var(--gap)
+}
+.preview-page .back-button::before{transform:rotate(-135deg)}
+.home .enter:active,.home .shop-enter:active,.home .reward-dismiss:active,.stage .hud-item:active,
+.stage .view-choice:active,.stage .op-btn:active,.stage .mini-btn:active,.stage .color-item:active,
+.stage .result-next:active,.stage .result-home:active,.stage .result-admire:active,.stage .admire-next:active,
+.stage .admire-home:active,.stage .admire-reopen:active,.shop .tab:active,.shop .try-btn:active,
+.shop .buy-btn:active,.preview-page .choice:active,.preview-page .chip:active,
+.preview-page .preview-tools>view:active,.preview-page .back-button:active{
+  transform:scale(.97);filter:brightness(.91)
+}

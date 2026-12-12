@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>第三十八轮之三-上线与包体积方案-AI自执行技术说明</title>
+<style>  @page { size: A4; margin: 15mm 13mm; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.68; color: #1f2328; }
+  h1 { font-size: 19pt; color: #0b3d63; border-bottom: 2.5px solid #0b3d63; padding-bottom: 8px; margin-bottom: 6px; }
+  h2 { font-size: 14pt; color: #0b3d63; margin-top: 22px; border-left: 5px solid #0b3d63; padding-left: 9px; page-break-after: avoid; }
+  h3 { font-size: 12pt; color: #14507f; margin-top: 15px; page-break-after: avoid; }
+  h4 { font-size: 11pt; color: #14507f; margin-top: 12px; page-break-after: avoid; }
+  p { margin: 7px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 9.2pt; page-break-inside: avoid; }
+  th { background: #e8eef5; color: #0b3d63; border: 1px solid #b8c8da; padding: 5px 7px; text-align: left; }
+  td { border: 1px solid #c8d4e0; padding: 5px 7px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f7fafc; }
+  code { background: #eef2f6; padding: 1px 5px; border-radius: 3px; font-family: Consolas, monospace; font-size: 9.2pt; color: #a0321e; }
+  pre { background: #1f2933; color: #e6edf3; padding: 10px 12px; border-radius: 5px; overflow-x: auto; font-family: Consolas, monospace; font-size: 8.6pt; line-height: 1.5; page-break-inside: avoid; white-space: pre-wrap; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  blockquote { background: #f0f7ff; border-left: 5px solid #0b3d63; padding: 9px 13px; margin: 12px 0; color: #33415a; page-break-inside: avoid; }
+  ul, ol { margin: 7px 0 7px 22px; padding: 0; }
+  li { margin: 3px 0; }
+  hr { border: none; border-top: 1px solid #d5dde5; margin: 18px 0; }
+  a { color: #0b3d63; }
+  img { max-width: 100%; max-height: 420px; object-fit: contain; border: 1px solid #c8d4e0; border-radius: 4px; margin: 8px 0 4px; page-break-inside: avoid; }
+  .figcap { font-size: 9pt; color: #5a6b7d; margin: 2px 0 14px; }
+</style>
+</head>
+<body>
+<h1>第三十八轮之三 · 项目上线 / 云端数据库 / 包体积优化方案（仅出文档，本轮不执行）</h1>
+<p>2026-12-12　　执行方：Codex（仅写方案，不改代码）　　监督方：WorkBuddy　　状态：<b>用户明确要求：本条出了 PDF 不执行，只做前两条</b></p>
+<blockquote>本文件只做调研与方案，不修改任何代码、不接入任何云服务、不购买服务。用户是新手，按要求每项先给「一句话精炼举例」，再给「一句话比喻」。</blockquote>
+<hr>
+<h2>执行铁律（本条只写文档）</h2>
+<ol><li>不改任何代码、不接入登录/支付/后端/数据库、不购买服务、不发布。</li><li>只输出方案与数字，写进 <code>build/r38-20261212/codex/上线与包体积方案.md</code>（SOURCE）。</li><li>真机未测、未验证事项如实标注。</li></ol>
+<hr>
+<h2>一、用户诉求（原话逐字）</h2>
+<p>「我想把项目部署上线了，想部署到云端数据库，请帮我优化到微信小程序可以接受的大小，但是不能改动任何功能和出任何问题。请以此单独出一个文档pdf，我是小白请用一句话精炼举例，然后再用一句话比喻，用codex执行！这第三条出了pdf不执行，只做前两条。」</p>
+<p>监督解读：用户想要上线、上云、瘦身，但<b>当前阶段只要一份看得懂的方案 PDF</b>，不要真的动手。</p>
+<hr>
+<h2>二、先说清楚现状（新手向）</h2>
+<ul><li><b>一句话精炼举例</b>：现在这个小程序是「装在你自己手机里的单机游戏」，金币和进度都存在手机本地；上线云端就是「把存档放进一个所有设备都能取用的保险柜」，但这样要增加服务器和登录，和现在「自用、不登录、不花钱」的设定冲突。</li><li><b>一句话比喻</b>：现在像一个自带干粮的帐篷（什么都不用连也能玩），上线像一个要通水通电的房子（舒服但每月要交水电费、还要有人管钥匙）。</li></ul>
+<p>现状事实（监督已核实）：</p>
+<ul><li>主包只有首页 + 商城，厨房/试摆在分包；用了 Three.js r160（约 600KB 级）+ <code>kitchen-kit.glb</code> 三维模型文件。</li><li>已知坑（来自 AGENTS.md）：微信普通小程序上传后缀白名单未列 <code>.glb</code>，代码依赖分析也漏列动态加载的 <code>kitchen-kit.glb</code> → 分发前必须处理纳包，否则真机首次进厨房/试摆会白屏。</li><li>存档走 <code>wx.setStorage</code>，无后端、无登录、无支付；金币 4900 是用户本地真实进度。</li></ul>
+<hr>
+<h2>三、三条路线方案（Codex 补充数字与取舍）</h2>
+<h3>路线 A：维持自用，仅做包体积瘦身（推荐给当前阶段）</h3>
+<ul><li><b>一句话精炼举例</b>：把游戏里用不到的大图和重复代码删掉/压缩，让安装包从现在的体积降到微信限制内，玩法一步不动。</li><li><b>一句话比喻</b>：像行李箱坐飞机前把多余的衣服卷紧、丢掉重复的充电线，东西还是那些东西，只是箱子更轻。</li><li>微信限制事实：主包 ≤ 2MB、总包 ≤ 20MB（单个分包 ≤ 2MB），需以开发者工具「代码依赖分析」实测为准。</li><li>可做：图片转 WebP/压缩、移除未引用资源、检查 <code>kitchen-kit.glb</code> 是否可精简面数、开启分包与按需注入。</li><li>不动：任何功能、<code>.glb</code> 加载方式、商品键、存档格式。</li></ul>
+<h3>路线 B：上线体验版（不上云，存档仍本地）</h3>
+<ul><li><b>一句话精炼举例</b>：把小程序传到微信公众平台做「体验版」，你自己和几个朋友用微信号就能玩，但金币还是各存各的手机。</li><li>需要先处理 <code>.glb</code> 纳包、AppID（现为测试号 <code>touristappid</code>，正式体验版需注册小程序账号）、真机首开厨房/试摆验证。</li></ul>
+<h3>路线 C：完整上线 + 云端数据库（改动最大，与自用设定冲突）</h3>
+<ul><li><b>一句话精炼举例</b>：把金币和进度搬到一个云端保险柜，换手机也能接着玩，但要增加登录、服务器和每月费用。</li><li>项目技术选型建议（Codex 补）：微信云开发（云函数 + 云数据库，免自建服务器）或 <code>cloud-service</code> 托管方案；接入微信登录拿 openid 作存档主键；旧本地存档做一次性迁移。</li><li>硬约束：涉及金币、购买状态、订单进度、断点和 <code>globalSave</code> 的存档格式变更，必须做旧存档兼容、重复结算保护、失败重试，并在隔离环境验证；本轮只写方案不动手。</li></ul>
+<hr>
+<h2>四、本轮交付物（仅文档）</h2>
+<ul><li><code>build/r38-20261212/codex/上线与包体积方案.md</code>：三条路线各自的步骤、数字、风险、取舍；给新手的「一句话举例 + 一句话比喻」。</li><li>明确标注：未测量真实包体积前不得声称达标；真机未测；未购买服务；未接后端/登录/支付。</li></ul>
+<blockquote>用户已明确：本条出了 PDF 不执行。Codex 收到本文件后<b>只写方案文档</b>，不要改代码、不要接云、不要发布。</blockquote>
+</body>
+</html>

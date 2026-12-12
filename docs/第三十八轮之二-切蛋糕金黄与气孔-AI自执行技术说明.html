@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>第三十八轮之二-切蛋糕金黄与气孔-AI自执行技术说明</title>
+<style>  @page { size: A4; margin: 15mm 13mm; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.68; color: #1f2328; }
+  h1 { font-size: 19pt; color: #0b3d63; border-bottom: 2.5px solid #0b3d63; padding-bottom: 8px; margin-bottom: 6px; }
+  h2 { font-size: 14pt; color: #0b3d63; margin-top: 22px; border-left: 5px solid #0b3d63; padding-left: 9px; page-break-after: avoid; }
+  h3 { font-size: 12pt; color: #14507f; margin-top: 15px; page-break-after: avoid; }
+  h4 { font-size: 11pt; color: #14507f; margin-top: 12px; page-break-after: avoid; }
+  p { margin: 7px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 9.2pt; page-break-inside: avoid; }
+  th { background: #e8eef5; color: #0b3d63; border: 1px solid #b8c8da; padding: 5px 7px; text-align: left; }
+  td { border: 1px solid #c8d4e0; padding: 5px 7px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f7fafc; }
+  code { background: #eef2f6; padding: 1px 5px; border-radius: 3px; font-family: Consolas, monospace; font-size: 9.2pt; color: #a0321e; }
+  pre { background: #1f2933; color: #e6edf3; padding: 10px 12px; border-radius: 5px; overflow-x: auto; font-family: Consolas, monospace; font-size: 8.6pt; line-height: 1.5; page-break-inside: avoid; white-space: pre-wrap; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  blockquote { background: #f0f7ff; border-left: 5px solid #0b3d63; padding: 9px 13px; margin: 12px 0; color: #33415a; page-break-inside: avoid; }
+  ul, ol { margin: 7px 0 7px 22px; padding: 0; }
+  li { margin: 3px 0; }
+  hr { border: none; border-top: 1px solid #d5dde5; margin: 18px 0; }
+  a { color: #0b3d63; }
+  img { max-width: 100%; max-height: 420px; object-fit: contain; border: 1px solid #c8d4e0; border-radius: 4px; margin: 8px 0 4px; page-break-inside: avoid; }
+  .figcap { font-size: 9pt; color: #5a6b7d; margin: 2px 0 14px; }
+</style>
+</head>
+<body>
+<h1>第三十八轮之二 · 切蛋糕金黄表面与内部气孔 · AI 自执行技术说明</h1>
+<p>2026-12-12　　执行方：Codex（GPT-6.3 Astra 高）　　监督方：WorkBuddy　　状态：<b>用户授权出 PDF 后直接投递执行，无需再审核</b></p>
+<blockquote>本文件单独处理第 2 项。用户原话：「切蛋糕的时候 表面切下来的是金黄的 其他两片切下来的是能看见中间的孔洞气孔的 才对 现在的情况是三片表面都是金黄的不符合逻辑」。</blockquote>
+<hr>
+<h2>执行铁律</h2>
+<ol><li>先取证再改：先复现三片蛋糕的现状截图 + 材质分组数据，再改。</li><li>修前修后同方法对照，贴数字（哪一片、哪个材质组、什么颜色/贴图）。</li><li>存档双槽红线：真实槽 4900 金币（SHA <code>3207ebfd</code>）不动；只用测试槽 4387 金币，逐键 RESTORE-OK keys=2。</li><li>不 commit/push/打包/发布；截图存 <code>build/r38-20261212/codex/</code> 与 <code>build/screen-captures/</code>，不放桌面。</li><li>真机未测如实标。</li><li>用户已授权直接执行，做完为止，不要中途停下等确认。</li></ol>
+<hr>
+<h2>一、用户诉求（原话逐字）</h2>
+<p>「切蛋糕的时候 表面切下来的是金黄的 其他两片切下来的是能看见中间的孔洞气孔的 才对 现在的情况是三片表面都是金黄的不符合逻辑」</p>
+<p>监督解读（供 Codex 核对，以原话为准）：</p>
+<ul><li>切下来的<b>三片</b>里，<b>只有原本贴着顶部的那一片</b>的顶面应该是金黄表皮；</li><li><b>另外两片是从蛋糕内部切出的</b>，它们的切面应该露出内胚（海绵组织），玩家能看见中间的孔洞/气孔；</li><li>现状三片顶面全是金黄 → 不符合真实蛋糕逻辑。</li></ul>
+<hr>
+<h2>二、现状证据（监督只读排查所得）</h2>
+<ul><li><code>core/kitchen-assets.js:18-36</code> 有 <code>goldenSliceGeometry(height, crowned=false)</code>，注释写明「切片继续显示金黄顶面；只重分配平顶的材质」；它把<b>每个切片顶面</b>所有三角形都归入材质组 0（外皮/金黄），其余归组 1（内胚）。这就是三片都金黄的直接来源。</li><li><code>core/cake-geometry.js:10-42</code> 的 <code>cakeSliceGeometry()</code> 用顶点 y 判内外胚，材质组 0 = 外皮贴图 <code>cake_crust</code>，组 1 = 内胚贴图 <code>cake_crumb</code>（见 <code>kitchen-assets.js:102</code>、<code>221</code>）。</li><li>顶冠真源：<code>cake-geometry.js</code> 的 <code>crowned</code> 开关（<b>禁改文件</b>，改它波及全部切片；本轮不要动它）。</li><li>已知历史：R19/R20/R23/R24 曾多轮取证过切片材质，R21 方案 A+B 已按用户要求还原；本轮只按用户新诉求改「哪一片顶面该金黄」，不要顺手改刀痕高度、夹心半径、坑洞阈值等历史项。</li></ul>
+<p><b>Codex 必做</b>：在改之前，用只读探针输出三片各自的几何材质分组统计（组 0/组 1 三角数与贴图名）和同视角截图，作为修前基线写入 <code>build/r38-20261212/codex/cut-before.json</code> + 截图。</p>
+<hr>
+<h2>三、根因（待 Codex 实测确认后落笔）</h2>
+<p>监督初判：<code>goldenSliceGeometry</code> 对<b>所有</b>切片无条件执行「平顶三角形 → 金黄材质组 0」，没有按切片在蛋糕中的原始层位区分——内部切出的两片也应该露出内胚切面，却被统一刷成金黄。请 Codex 用探针验证是否确为此因，若有更精确原因以实测为准。</p>
+<hr>
+<h2>四、改法（授权范围）</h2>
+<p><b>允许改</b>：<code>core/kitchen-assets.js</code> 的 <code>goldenSliceGeometry()</code> 及调用处（切片创建），按切片层位决定是否套金黄顶面。 <b>禁止改</b>：<code>core/cake-geometry.js</code>（禁改文件）、<code>cake-geometry.js</code> 的 <code>crowned</code> 开关、刀痕 <code>cut-trace.js</code>、夹心 <code>makeFilling()</code> 半径/接缝环带、任何存档/商品/订单逻辑。</p>
+<p>推荐方向（Codex 自定，以实测为准）：</p>
+<ul><li>只有最上面那一片（<code>crowned=true</code> 或标记为顶层）保留金黄顶面；</li><li>中间片和底片的切面走内胚材质（可见孔洞/气孔贴图），顶面不再刷金黄；</li><li>不新增几何体、不新增贴图素材，复用现有 <code>cake_crumb</code> 内胚贴图（其程序化噪声已含气孔感）；若要更明显气孔，可在<b>不新增外部素材</b>前提下微调内胚贴图采样，但需回退 R24「侧壁锯齿齿」的阈值风险，改前先跑 R24 锯齿探针确认不复发。</li></ul>
+<p>若实测发现「金黄顶面」还被别处（如 <code>kitchen.js</code> 每帧材质赋值）覆盖，需在交付说明里写清并一并处理，但不得扩大到禁改文件。</p>
+<hr>
+<h2>五、验收标准</h2>
+<ol><li><b>现状证据</b>：<code>cut-before.json</code> 有三片材质分组统计 + 同视角截图；<code>cut-after.json</code> 对应改后数据。</li><li><b>视觉</b>：顶层片金黄顶面；中间片与底片切面可见内胚孔洞/气孔；三片同视角截图对比明显不同。</li><li><b>回归</b>：R32 金黄 3/3、R32 朝向 5/5、R32 袋子 4/4、R34 画圈 8/8、R25~R37 全部适用回归实跑贴数字，与 R37 一致；任何退化不算完成。</li><li><b>存档</b>：真实槽 4900 金币不动；测试槽逐键 RESTORE-OK。</li><li><b>边界</b>：<code>cake-geometry.js</code>、刀痕、夹心半径未改（起止哈希证明）；未新增几何/贴图素材。</li><li><b>红线</b>：不 commit/push/打包；截图在项目内；真机未测如实标。</li></ol>
+<h2>附录 · 锚点</h2>
+<ul><li>金黄顶面：<code>core/kitchen-assets.js:18-36 goldenSliceGeometry</code></li><li>内外胚分组：<code>core/cake-geometry.js:10-42</code></li><li>贴图绑定：<code>core/kitchen-assets.js:102,221</code></li><li>证据目录：<code>build/r38-20261212/codex/</code></li></ul>
+<blockquote>本项依赖说明：第 7 项（试夹心蛋糕与游戏内一致）必须等本项落地后，以本项的真实蛋糕外观为基准再做。</blockquote>
+</body>
+</html>
