@@ -21,6 +21,8 @@
 - 用户明确要求：**没让干的问题不要为了「发现问题」而主动扩大改动范围**；清单外的发现只写进进度看板的「待确认」栏，不改代码、不反复追问。
 - 用户说「你来监督」时，WorkBuddy 按 `docs/进度看板.md` 第四节的监督检查单逐条核对 `git diff`、验证输出与存档还原情况。
 
+- 默认使用 caveman（精简表达）与 RTK（压缩命令输出）。中文先说结论，保留命令、数字、报错和风险原文。全局已执行 `rtk init -g --codex`。若桌面端或 PowerShell 未触发 Bash 钩子，显式使用 `rtk git diff --stat` 等只读命令，用 `rtk gain` 查统计。读大文件先 Grep 定位行号，再 Read 指定片段，搜索带 head_limit（PowerShell 用 Select-Object -First 限制条数），日志只取 Error/Fatal 和关键行。
+
 ## 与用户协作
 
 - 用中文沟通。用户是软件和 Codex 新手；说明操作时按步骤写清楚按钮、路径或命令的作用。
