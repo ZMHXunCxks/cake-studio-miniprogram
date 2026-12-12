@@ -1,7 +1,8 @@
 // 收尾工序：挤花（星形花嘴）→ 表面装饰（水果/蜡烛）→ 写祝福 → 出品评分与金币
 const THREE = require('./libs/three.js')
 const storage = require('../../core/storage.js')
-const { CREAM_COLORS, WISH_INKS, WISH_BOARDS, fillingItems, getItem } = require('../../core/catalog.js')
+const { recipe, finishCream, relief } = require('./core/cream-style.js')
+const { WISH_INKS, WISH_BOARDS, fillingItems, getItem } = require('../../core/catalog.js')
 const { toNDC } = require('./core/touch-map.js')
 const { createDecorationModel } = require('./core/cake-decor.js')
 const { setBagPressure } = require('./core/bag-pressure.js')
@@ -136,16 +137,15 @@ module.exports = {
 
   // 落点是否可用。'' = 可用；'OUT' = 落在蛋糕外（静默忽略）；其余是给玩家看的提示文案。
   spotBlockReason(local) {
-    if (Math.sqrt(local.x * local.x + local.z * local.z) > 0.15) return 'OUT'
+    const radius = this.spotRadius()
+    if (Math.hypot(local.x, local.z) > Math.min(.15, .157 - radius)) return 'OUT'
     // Keep a narrow lane clear for either lettering style. Freeze its bearing at the first placement.
     if (this.wishBearing == null) this.wishBearing = -this.turntable.rotation.y
     const lane = local.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.wishBearing)
-    const radius = this.spotRadius()
     // 文字宽 .128、插牌宽 .132；按较大占位加边距，并检查装饰圆盘与保留区相交。
     const laneDx = Math.max(0, Math.abs(lane.x) - .074)
     const laneDz = Math.max(0, Math.abs(lane.z) - .0275)
     if (Math.hypot(laneDx, laneDz) < radius) return '这里要写字，挪开一点就好'
-    if (Math.hypot(local.x, local.z) + radius > .157) return 'OUT'
     const supportRosette = this.data.phase === 'deco'
       ? rosetteUnderSpot(this.decoGroup, local, radius)
       : null
@@ -224,6 +224,9 @@ module.exports = {
   // auto=true 是「按住连挤」的自动补位：落点被挡不弹提示，改为在手指附近找空位；
   // 周围都挤满了才返回 'full'，由调用方停止连挤。
   finishingTouch(t, auto) {
+    // 未选到已拥有的装饰时，不占用写字方向，也不产生位置反馈。
+    if (this.data.phase === 'deco' && !this.data.decoOptions.some(item =>
+      item.key === this.data.decoType && item.owned !== false)) return 'miss'
     const hit = this.finishingHit(t)
     if (!hit) return 'miss'
     let local = this.decoGroup.worldToLocal(hit.point.clone())
@@ -255,7 +258,6 @@ module.exports = {
     }
 
     if (phase === 'deco') {
-      if (!this.data.decoOptions.some(item => item.key === this.data.decoType && item.owned !== false)) return 'blocked'
       let item
       if (this.data.decoType === 'candle') {
         item = createCandle()
@@ -388,6 +390,13 @@ module.exports = {
     if (this.data.phase === 'deco') this.selectMaterial(e.currentTarget.dataset.type, this.data.decoOptions, 'decoType')
   },
 
+  styleCream(color) {
+    finishCream(this.outer, color)
+    this.outer.trim.visible = true
+    const { board, style } = recipe(color.key)
+    this.setData({ wishBoard: board, wishStyle: style, wishInk: 'auto' })
+  },
+
   onFinishDeco() {
     if (this.data.phase !== 'deco' || this.data.pendingMaterial) return
     const counts = placedDecorations(this.decoGroup)
@@ -395,8 +404,9 @@ module.exports = {
       const missing = item.count - (counts[item.key] || 0)
       if (missing > 0) return wx.showToast({ title: '还差 ' + missing + ' 件' + item.name, icon: 'none' })
     }
+    const match = recipe(this.creamLayers?.coat || this.data.creamColor)
     this.advancePhase({
-      phase: 'write',
+      phase: 'write', wishBoard: match.board, wishStyle: match.style,
       stages: this.buildStagesFor('write'),
       tip: '选择落款位置和颜色，写好后点「写上祝福」'
     })
@@ -442,7 +452,9 @@ module.exports = {
     const plaque = this.data.wishMode === 'plaque'
     const board = WISH_BOARDS.find(color => color.key === this.data.wishBoard) || WISH_BOARDS[0]
     const ink = WISH_INKS.find(color => color.key === this.data.wishInk)
-    const inkColor = ink && ink.css || (plaque ? board.ink : '#49271e')
+    const match = recipe(this.creamLayers?.coat || this.data.creamColor)
+    const inkColor = ink && ink.css || (plaque && board.key !== match.board ? board.ink :
+      plaque && board.key === 'berry' ? '#fff3df' : match.ink)
     const request = this._wishRequest = (this._wishRequest || 0) + 1
     this.setData({ wishApplying: true })
     try {
@@ -453,9 +465,25 @@ module.exports = {
       if (canvas.height !== height) canvas.height = height
       const ctx = canvas.getContext('2d')
       ctx.clearRect(0, 0, width, height)
+      if (!this.wishPlane) {
+        this.wishPlane = new THREE.Mesh(new THREE.PlaneGeometry(.128,.035),
+          new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false}))
+        this.wishPlane.material.map.colorSpace = THREE.SRGBColorSpace
+        this.chocolateBoard = new THREE.Mesh(new THREE.BoxGeometry(.132,.036,.007),
+          new THREE.MeshStandardMaterial({color:0x513021,roughness:.46}))
+        this.wishMount = new THREE.Group()
+        this.wishMount.add(this.chocolateBoard,this.wishPlane)
+        this.cake.add(this.wishMount)
+      }
+      ctx.font = 'bold 94px sans-serif'
+      const size = Math.floor(94 * Math.min(1, 456 / Math.max(1, ctx.measureText(text).width)))
+      ctx.font = 'bold ' + size + 'px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      relief(ctx, this.wishPlane, text, inkColor, match.style)
       if (plaque) {
         const gradient = ctx.createLinearGradient(0, 0, 0, height)
-        gradient.addColorStop(0, board.css)
+        gradient.addColorStop(0, board.key === 'berry' ? '#be5872' : board.key === 'matcha' ? '#547547' : board.css)
         gradient.addColorStop(1, board.bottom)
         ctx.fillStyle = gradient
         ctx.fillRect(0, 0, width, height)
@@ -463,33 +491,18 @@ module.exports = {
         ctx.lineWidth = 2
         ctx.strokeRect(10, 10, 492, 132)
       }
-      ctx.font = 'bold 94px sans-serif'
-      const size = Math.floor(94 * Math.min(1, 456 / Math.max(1, ctx.measureText(text).width)))
-      ctx.font = 'bold ' + size + 'px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      if (ink && ink.css) {
-        ctx.strokeStyle = ink.key === 'ivory' ? '#68503f' : '#fff3dc'
-        ctx.lineWidth = 3
-        ctx.lineJoin = 'round'
-        ctx.strokeText(text, width / 2, height / 2 + 2)
-      }
+      // 保留全分辨率字底与细描边，保护长祝福中的细笔画。
+      ctx.strokeStyle = new THREE.Color(inkColor).getHSL({}).l > .4 ? '#60392e' : '#fff1d8'
+      ctx.lineWidth = 4
+      ctx.lineJoin = 'round'
+      ctx.strokeText(text, width / 2, height / 2 + 2)
       ctx.fillStyle = inkColor
       ctx.fillText(text, width / 2, height / 2 + 2)
-      if (!this.wishPlane) {
-        this.wishPlane = new THREE.Mesh(new THREE.PlaneGeometry(.128,.035),
-          new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false}))
-        this.chocolateBoard = new THREE.Mesh(new THREE.BoxGeometry(.132,.036,.007),
-          new THREE.MeshStandardMaterial({color:0x513021,roughness:.46}))
-        this.wishMount = new THREE.Group()
-        this.wishMount.add(this.chocolateBoard,this.wishPlane)
-        this.cake.add(this.wishMount)
-      }
       this.wishPlane.material.map.needsUpdate = true
       this.wishMount.rotation.order = 'YXZ'
       this.wishMount.rotation.set(plaque ? -.63 : -Math.PI/2,this.wishBearing == null ? -this.turntable.rotation.y : this.wishBearing,0)
       // The cream top rises to .153 at its centre; keep surface lettering above it.
-      this.wishMount.position.y = plaque ? .161 : .154
+      this.wishMount.position.y = plaque ? .166 : .154
       this.wishPlane.position.z = plaque ? .0038 : .0002
       this.chocolateBoard.material.color.set(board.edge)
       this.chocolateBoard.visible = plaque
@@ -619,16 +632,16 @@ module.exports = {
     }, 300)
   },
 
-  // 欣赏模式下重新打开结果弹窗
+  // 完成弹窗只出现一次。回看直接显示可操作的评分明细入口。
   onReopenResult() {
     if (this.data.phase !== 'result') return
     clearTimeout(this.resultModalTimer)
     this.resultModalTimer = null
-    // R12：重开弹窗前确保祝福仍在成品上，背景截帧才包含祝福。
+    if (this.data.decorPanelOpen) return
     this.ensureWishVisible()
     this.setData({
-      resultModalOpen: true, resultModalLeaving: false, admireMode: false,
-      resultBackdrop: this.captureResultBackdrop()
+      resultModalOpen: false, resultModalLeaving: false, admireMode: false,
+      resultBackdrop: '', viewPanelOpen: false, viewMode: false
     })
   },
 

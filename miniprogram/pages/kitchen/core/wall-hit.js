@@ -29,4 +29,22 @@ function wallPointFromTouch(THREE, page, t) {
   }
 }
 
-module.exports = { wallPointFromTouch }
+// 斜拖撞到窗沿时，保留仍可移动的轴。候选点仍须通过完整射线、占位和遮挡检查。
+function slideAlongWall(page, t, frame, test) {
+  const direct = test.call(page, t)
+  if (direct || !frame) return direct
+  const center = frame.localToWorld(frame.position.clone().set(0, 0, .017)).project(page.camera)
+  if (center.z < -1 || center.z > 1) return null
+  const x = (center.x + 1) * page.width / 2, y = (1 - center.y) * page.height / 2
+  const dx = Math.abs(t.x - x), dy = Math.abs(t.y - y)
+  const candidates = [{x, y:t.y}, {x:t.x, y}]
+  if (dx > dy) candidates.reverse()
+  for (const point of candidates) {
+    if (Math.hypot(point.x-t.x,point.y-t.y) > 64 || Math.hypot(point.x-x,point.y-y) < 1) continue
+    const hit = test.call(page, point)
+    if (hit) return hit
+  }
+  return null
+}
+
+module.exports = { wallPointFromTouch, slideAlongWall }

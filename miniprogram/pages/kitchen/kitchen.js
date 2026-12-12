@@ -7,6 +7,7 @@ const THREE = require('./libs/three.js')
 const adapter = require('./core/gl-adapter.js')
 const { buildKitchen, COUNTER_TOP, COUNTER_Z, addCounterFrontRoundover } = require('./core/scene-kitchen.js')
 const { applyDecor, decorView, loadDecorTextures } = require('./core/scene-decor.js')
+const { colors: creamChoices } = require('./core/cream-style.js')
 const { CREAM_COLORS, WISH_INKS, WISH_BOARDS, BASE_FRUITS, CATALOG, getItem, fillingItems, ownedItems, stockCount } = require('../../core/catalog.js')
 const { updateBowlFill } = require('./core/bowl-fill.js')
 const orders = require('../../core/orders.js')
@@ -17,7 +18,7 @@ const { loadFruitAtlas, createFruitModel } = require('./core/fruit-models.js')
 const { applyFloorTexture } = require('./core/bakery-room.js')
 const { disposeWallTexture, applyWallTexture } = require('./core/wall-texture.js')
 const { addSunPatch, addWallGlow } = require('./core/light-patch.js')
-const { wallPointFromTouch } = require('./core/wall-hit.js')
+const { wallPointFromTouch, slideAlongWall } = require('./core/wall-hit.js')
 const { buildEnvironment } = require('./core/environment-map.js')
 const { addPlant } = require('./core/plant-decor.js')
 const { loadWoodMaterial, loadKraftMaterial, unifyMaterials, attachShelfLabels } = require('./core/material-kit.js')
@@ -28,7 +29,7 @@ const PITCH_MIN = -.86
 const PITCH_MAX = .60
 // 全屋视角：相机停在屋内前右角高处，看向对角。房间范围 x∈[-2.6,2.6]、z∈[-1.5,3.1]、y∈[0,2.85]，
 // 机位留在屋内；转动时走原地环视（不设 workOrbit），因此镜头不会穿墙。
-const ROOM_VIEW_HOME = new THREE.Vector3(2.0, 2.3, 2.6)
+const ROOM_VIEW_HOME = new THREE.Vector3(2.0, 2.3, 2.85)
 const ROOM_VIEW_TARGET = new THREE.Vector3(-0.8, 1.0, -0.6)
 const TOUCH_TAP_SLOP = 12
 // R11：按住连挤的间隔。手指按住顶面不动时，按这个间隔自动挤出下一朵。
@@ -894,6 +895,19 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const c = this.ingredients.contents && this.ingredients.contents[key]
     if (!c) return
     const level = clamp(1 - ratio * 0.85, 0.12, 1)
+    if (key === 'flour') {
+      const bag = this.ingredients.items.flour
+      const body = bag.getObjectByName('paper_bag')
+      const label = bag.getObjectByName('package-label-flour')
+      if (body?.morphTargetInfluences) {
+        const empty = clamp(ratio, 0, 1)
+        body.morphTargetInfluences[0] = empty
+        if (label) {
+          label.position.z = .0267 - .0056 * empty
+          label.scale.x = 1 - .075 * empty
+        }
+      }
+    }
     c.mesh.scale.y = level
     c.mesh.position.y = c.bottom + (c.height * level) / 2
   },
@@ -2438,7 +2452,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (isValidOrder(cp.order)) this.setData({ order: orders.normalizeOrder(cp.order) })
     let phase = cp.phase
     const revision = this.workRevision
-    const validColor = key => CREAM_COLORS.find(c => c.key === key)
+    const validColor = key => creamChoices.find(c => c.key === key)
     this.creamLayers = {}
     this.fruitLayers = [{},{}]
     const recipe = normalizeRecipe(cp.recipe)
@@ -2563,6 +2577,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (['pipe','deco','write'].includes(phase)) {
       const color = validColor(cp.creamLayers && cp.creamLayers.coat) || validColor(this.data.order.cream)
       this.creamLayers.coat = color.key
+      this.styleCream(color)
       this.creamColorValue = color.value
       this.coatCoverage = cp.coatCoverage || 85
       this.outer.lip.visible = true
@@ -2763,6 +2778,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       disposeScene(this.decoGroup)
       this.decoGroup.clear()
     }
+    if (this.outer.trim) this.outer.trim.visible = false
     if (this.wishPlane) this.wishPlane.visible = false
     if (this.chocolateBoard) this.chocolateBoard.visible = false
     this.outer.lip.visible = false
@@ -3178,6 +3194,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     if (!key) return false
     this.setData({ decorPlacementKey: key })
+    // 顶视机位只见工作台。已选画框时回到它所在墙面，再开始挪动。
+    if (this.workOrbit && this.workOrbit.sphere.phi < .5) {
+      this.decorPreviewKey = key
+      this.frameWork(false)
+    }
     const frame = this.decorGroup?.getObjectByName(key)
     if (frame) this.decorDragFrame = { frame, position: frame.position.clone(), quaternion: frame.quaternion.clone() }
     this.previewDecorAt(t)
@@ -3198,7 +3219,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const dt = Math.min(.05, Math.max(0, (now - (this.decorPanAt || now)) / 1000))
     this.decorPanAt = now
     const edge = clamp((g.last.x - this.width + 44) / 32, 0, 1) - clamp((44 - g.last.x) / 32, 0, 1)
-    if (edge) { this.dragCamera(edge * .7 * dt / .0045, 0); this.previewDecorAt(g.last) }
+    if (edge) { this.dragCamera(edge * .71 * dt / .0045, 0); this.previewDecorAt(g.last) }
   },
 
   decorWallPoint(t) {
@@ -3223,9 +3244,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   previewDecorAt(t) {
-    const point = this.decorWallPoint(t)
-    this.decorDragPoint = point
     const frame = this.decorDragFrame?.frame
+    const point = slideAlongWall(this, t, this.gesture?.last && frame, this.decorWallPoint)
+    this.decorDragPoint = point
     if (point && frame) {
       const pose = artTransform(this.data.decorPlacementKey, { [this.data.decorPlacementKey]: point })
       frame.position.fromArray(pose.position); frame.rotation.set(0, pose.yaw, 0)
@@ -3234,7 +3255,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   placeDecorAt(t) {
-    const key = this.data.decorPlacementKey, point = this.decorWallPoint(t)
+    const key = this.data.decorPlacementKey, point = this.decorDragPoint
     if (!point) { this.cancelDecorDrag(); return wx.showToast({ title: '请选门窗、柜架之外的墙面空白处', icon: 'none' }) }
     const app = getApp()
     const result = storage.setArtPosition(app.globalData.save || {}, key, point.x, point.y, point.wallId)
@@ -3318,7 +3339,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const decoOptions = order.decorations.map(item => ({ ...item, price: getItem(item.key)?.price || 0, owned: item.key === 'candle' || allFillings.some(product => product.key === item.key) || (getItem(item.key)?.cat !== 'filling' && (save.owned || []).includes(item.key)) }))
     const missing = orders.missingItems(order, save)
     this.setData({
-      order, fillingOptions, decoOptions, creamColors: CREAM_COLORS,
+      order, fillingOptions, decoOptions, creamColors: creamChoices,
       fruitType: fillingOptions.find(item => item.key === this.data.fruitType && item.owned)?.key || fillingOptions.find(item => item.owned)?.key || '',
       decoType: decoOptions.find(item => item.key === this.data.decoType && item.owned)?.key || decoOptions.find(item => item.owned)?.key || '',
       missingCost: missing.reduce((sum, item) => sum + item.price, 0),
@@ -3328,7 +3349,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   onSelectCreamColor(e) {
     const key = e.currentTarget.dataset.key
-    const color = CREAM_COLORS.find((c) => c.key === key)
+    const color = creamChoices.find((c) => c.key === key)
     if (!color || !this.data.phase.endsWith('Pipe') || this.data.reworking) return
     if (this.data.appliedCream && this.data.appliedCream !== key) {
       this.setData({materialNote:'先刮净本层奶油，再换颜色重新挤'})

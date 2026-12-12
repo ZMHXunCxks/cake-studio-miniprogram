@@ -10,11 +10,12 @@ const { loadFruitAtlas, createFruitModel } = require('./core/fruit-models.js')
 const { createDecorationModel } = require('./core/cake-decor.js')
 const { disposeScene } = require('./core/dispose-scene.js')
 const { addSunPatch, addWallGlow } = require('./core/light-patch.js')
-const { wallPointFromTouch } = require('./core/wall-hit.js')
+const { wallPointFromTouch, slideAlongWall } = require('./core/wall-hit.js')
 const { buildEnvironment } = require('./core/environment-map.js')
 const { addPlant } = require('./core/plant-decor.js')
 const { unifyMaterials, attachShelfLabels } = require('./core/material-kit.js')
-const { CATALOG, CREAM_COLORS, getItem } = require('../../core/catalog.js')
+const { colors: CREAM_COLORS, finishCream } = require('./core/cream-style.js')
+const { CATALOG, getItem } = require('../../core/catalog.js')
 const { ART_LAYOUT, artTransform, canPlaceArt } = require('../../core/decor-positions.js')
 const TAP_SLOP = 12
 const ART_EDGE = 28          // 指针距画面边缘多少像素内触发自动转向
@@ -165,6 +166,7 @@ Page({
     })
     ctx.outer.top.smooth.visible = ctx.outer.side.smooth.visible = ctx.outer.lip.visible = !layer
     ctx.outer.top.smooth.material.transparent = ctx.outer.side.smooth.material.transparent = false
+    finishCream(ctx.outer, CREAM_COLORS.find(c => c.key === this.data.cream) || CREAM_COLORS[0])
     this.surface = layer ? ctx.fillings[1].smooth : ctx.outer.top.smooth
     this.surfaceHeight = layer ? ctx.SLICE_H * 2 + .004 : .143
   },
@@ -195,7 +197,7 @@ Page({
       this.orbitTarget = view.target
       const offset = view.position.clone().sub(view.target)
       this.orbitDistance = offset.length()
-      this.yaw = Math.atan2(offset.x, offset.z)
+      this.yaw = this.wallYaw = Math.atan2(offset.x, offset.z)
       this.elevation = Math.asin(offset.y / this.orbitDistance)
     } else {
       this.yaw = 0; this.elevation = .75
@@ -208,14 +210,14 @@ Page({
     if (!this.data.ready) return
     const key = e.currentTarget.dataset.view
     this.onResetView()
-    if (key === 'left') this.yaw = -.55
-    if (key === 'right') this.yaw = .55
+    if (key === 'left') this.yaw -= .55
+    if (key === 'right') this.yaw += .55
     if (key === 'wide') this.zoom = 1.5
     if (key === 'top' && !this.data.environment) this.elevation = 1.48
     if (key === 'room') {
       // 室内完全全景：拉远并抬高，镜头仍留在屋内（updateCamera 会把环境模式机位夹在房间范围内）
       this.zoom = 1.6
-      this.yaw = 0
+      this.yaw = this.data.environment ? this.wallYaw : 0
       this.elevation = .6
     }
     this.setData({ viewPreset: key })
@@ -227,7 +229,7 @@ Page({
     this.setData({ viewPreset: '' })
     this.updateCamera()
   },
-  updateCamera() {
+  updateCamera(draw = true) {
     const environment = this.data.environment
     const center = environment ? this.orbitTarget : this.context.cake.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, this.surfaceHeight * .65, 0))
     if (!center) return
@@ -241,7 +243,7 @@ Page({
       this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, -1.20, 2.12)
     }
     this.camera.lookAt(center); this.camera.updateMatrixWorld()
-    this.renderPreview()
+    if (draw) this.renderPreview()
   },
   onToggleArt() {
     if (!this.data.ready) return
@@ -260,6 +262,7 @@ Page({
     const color = CREAM_COLORS.find(item => item.key === e.currentTarget.dataset.key)
     if (!color || !this.data.ready) return
     this.setData({ cream: color.key })
+    finishCream(this.context.outer, color)
     for (const surface of [this.context.outer.top.smooth, this.context.outer.side.smooth, this.context.fillings[0].smooth, this.context.fillings[1].smooth]) surface.material.color.set(color.value)
   },
   placeAt(x, z, sample = false) {
@@ -323,14 +326,14 @@ Page({
     if (!canPlaceArt(key, found.point.x, found.point.y, this.baseArtPositions, owned, found.wallId)) return null
     return found.point
   },
-  previewTrialArtAt(t) {
-    const point = this.trialWallPoint(t)
+  previewTrialArtAt(t, draw = true) {
+    const point = slideAlongWall(this, t, this.artDragFrame?.frame, this.trialWallPoint)
     this.artDragPoint = point
     const frame = this.artDragFrame?.frame
     if (point && frame) {
       const pose = artTransform(this.data.artMovingKey, { [this.data.artMovingKey]: point })
       frame.position.fromArray(pose.position); frame.rotation.set(0, pose.yaw, 0)
-      this.renderPreview()
+      if (draw) this.renderPreview()
     }
     return point
   },
@@ -379,10 +382,11 @@ Page({
     this.artPanAt = now
     const edge = this.artDragLast.x < ART_EDGE ? -1 : this.artDragLast.x > this.width - ART_EDGE ? 1 : 0
     if (!edge) return
-    this.yaw = THREE.MathUtils.clamp(this.yaw - edge * ART_PAN_SPEED * dt, -.85, .85)
-    this.setData({ viewPreset: '' })
-    this.updateCamera()
-    this.previewTrialArtAt(this.artDragLast)
+    this.yaw = THREE.MathUtils.clamp(this.yaw - edge * ART_PAN_SPEED * dt, this.wallYaw-.85, this.wallYaw+.85)
+    // 当前已在渲染帧内。只更新机位和预览落点，不能再次进入渲染。
+    if (this.data.viewPreset) this.setData({ viewPreset: '' })
+    this.updateCamera(false)
+    this.previewTrialArtAt(this.artDragLast, false)
   },
   onToggleArtMove() {
     if (!this.data.ready || !this.data.environment) return
@@ -419,7 +423,7 @@ Page({
       if (this.dragged) this.previewTrialArtAt(point)
     } else if (this.dragged) {
       this.yaw -= (point.x - this.touchLast.x) * .008
-      if (this.data.environment) this.yaw = THREE.MathUtils.clamp(this.yaw, -.85, .85)
+      if (this.data.environment) this.yaw = THREE.MathUtils.clamp(this.yaw, (this.wallYaw || 0)-.85, (this.wallYaw || 0)+.85)
       this.elevation = THREE.MathUtils.clamp(this.elevation + (point.y - this.touchLast.y) * .005, this.data.environment ? -.32 : .28, this.data.environment ? .6 : 1.48)
       this.setData({ viewPreset: '' })
       this.updateCamera()

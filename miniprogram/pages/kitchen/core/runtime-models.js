@@ -237,82 +237,59 @@ function roundRectShape(w, h, r) {
   return s
 }
 
-// 纸袋（v3）：上窄下宽的锥形袋身（环形放样）+ 顶部折口 + 侧折痕
+// 牛皮纸风琴袋。袋肩和侧褶随余量收紧，封口与出粉点保持固定。
 function buildPaperBag() {
   const group = new THREE.Group()
   group.name = 'flour_shell'
-  const tex = kraftTex()
   const mat = new THREE.MeshStandardMaterial({
-    name: 'kraft_paper', color: 0xffffff, map: tex, bumpMap: tex, bumpScale: .0012,
-    roughness: .90, metalness: 0, envMapIntensity: .25
+    color:0xd8b480, roughness:.9, vertexColors:true, side:THREE.DoubleSide
   })
-  const foldMat = new THREE.MeshStandardMaterial({ color: 0xd8c29a, roughness: .92, metalness: 0 })
-  const creaseMat = new THREE.MeshStandardMaterial({ color: 0xb99a6e, roughness: .94, metalness: 0 })
-
-  const H = .126
-  // 四层截面：底部略收、腰部最鼓、顶部收窄，形成纸袋的真实轮廓
+  const pos=[], empty=[], colors=[], indices=[]
+  // 高度、半宽、半厚、侧面内折。底部收角，肩部向夹封线汇拢。
   const rings = [
-    { y: 0,     hw: .0395, hd: .0265 },
-    { y: .010,  hw: .0405, hd: .0272 },
-    { y: .072,  hw: .0398, hd: .0268 },
-    { y: .108,  hw: .0355, hd: .0238 },
-    { y: H,     hw: .0320, hd: .0212 }
+    [0,35,20,2],[3,38,23,2],[8,39,25,3],[13,38,24,2],
+    [21,39,26,4],[37,39,26,5],[67,39,26,5],[83,39,25,5],
+    [91,38,24,6],[97,39,21,9],[108,38,13,12],[116,37,5,5],
+    [120,37,2,1],[122,38,4,0],[125,38,4,0],[126,37,2,0],
+    [129,37,3,0],[132,37,2,0]
   ]
-  const SEG = 28
-  const positions = [], uvs = [], indices = []
-  const ringPoint = (ring, i) => {
-    const a = (i / SEG) * Math.PI * 2
-    const c = Math.cos(a), s = Math.sin(a)
-    // 超椭圆：指数越小越接近圆角方形
-    const x = ring.hw * Math.sign(c) * Math.pow(Math.abs(c), .42)
-    const z = ring.hd * Math.sign(s) * Math.pow(Math.abs(s), .42)
-    return [x, ring.y, z]
-  }
-  rings.forEach((ring, r) => {
-    for (let i = 0; i <= SEG; i++) {
-      const [x, y, z] = ringPoint(ring, i)
-      positions.push(x, y, z)
-      uvs.push(i / SEG, y / H)
+  const n=48
+  rings.forEach(([y,w,d,fold],j)=>{
+    for(let i=0;i<n;i++){
+      const a=i*2*Math.PI/n, c=Math.cos(a), s=Math.sin(a)
+      const u=Math.sign(c)*Math.abs(c)**.38, v=Math.sign(s)*Math.abs(s)**.42
+      const flank=Math.pow(Math.abs(c),8)
+      const crease=Math.max(0,1-Math.abs(v)*1.9)
+      const edge=Math.pow(Math.abs(u),5)
+      const crinkle=Math.sin(13*a+y*.22)*.54+Math.sin(7*a-y*.15)*.32
+      const wrinkle=(edge+.12)*(y<119 ? crinkle : .18*crinkle)
+      const x=u*(w-fold*crease+wrinkle)
+      // 腰部保持平整承托标签，斜折线从底角和袋肩向内收。
+      const pleat = Math.max(0, 1-Math.abs(Math.abs(u)-.45-Math.min(y,118-y)/42)*6)
+      const z=v*(d+wrinkle-pleat*1.75)
+      const h=y+Math.min(1,y/5)*(y<119 ? crinkle*edge*1.6 : .45*Math.sin(a*3))
+      const pinch=Math.sin(y*Math.PI/132)
+      pos.push(x*.001,h*.001,z*.001)
+      empty.push(x*(1-.075*pinch)*.001,h*.001,z*(1-.22*pinch)*.001)
+      const shade=(1-.42*crease*flank+.11*wrinkle-.22*pleat)*([1,3,12,15].includes(j) ? .62 : 1)
+      colors.push(shade,shade*.94,shade*.85)
+      if(j){
+        const b=j*n+i, next=j*n+(i+1)%n
+        indices.push(b-n,b,next-n,next-n,b,next)
+      }
     }
   })
-  const row = SEG + 1
-  for (let r = 0; r < rings.length - 1; r++) {
-    for (let i = 0; i < SEG; i++) {
-      const a = r * row + i, b = a + 1, c = a + row, d = c + 1
-      indices.push(a, c, b, b, c, d)
-    }
-  }
-  // 底盖
-  const baseIndex = positions.length / 3
-  positions.push(0, 0, 0); uvs.push(.5, 0)
-  for (let i = 0; i < SEG; i++) indices.push(baseIndex, i + 1, i)
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  // 折底和压合口。
+  for(let i=1,top=(rings.length-1)*n;i<n-1;i++)indices.push(0,i,i+1,top,top+i+1,top+i)
+  const geo=new THREE.BufferGeometry()
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+  geo.morphAttributes.position=[new THREE.Float32BufferAttribute(empty,3)]
   geo.setIndex(indices)
   geo.computeVertexNormals()
-  const body = new THREE.Mesh(geo, mat)
-  body.name = 'paper_bag'
+  const body=new THREE.Mesh(geo,mat)
+  body.name='paper_bag'
   group.add(body)
-
-  // 顶部折口：整片向内折的封口 + 折边高光
-  const fold = new THREE.Mesh(new THREE.BoxGeometry(.0645, .0052, .0432), foldMat)
-  fold.position.set(0, H - .0016, 0)
-  fold.rotation.x = .035
-  group.add(fold)
-  for (const s2 of [-1, 1]) {
-    const flap = new THREE.Mesh(new THREE.BoxGeometry(.057, .0022, .0185), mat)
-    flap.position.set(0, H + .0022, s2 * .0102)
-    flap.rotation.x = s2 * .22
-    group.add(flap)
-  }
-
-  // 两侧竖向折痕：一条窄的暗色薄片，做出风琴折的阴影
-  for (const sx of [-1, 1]) {
-    const crease = new THREE.Mesh(new THREE.BoxGeometry(.0016, H * .78, .0042), creaseMat)
-    crease.position.set(sx * .0396, H * .44, 0)
-    group.add(crease)
-  }
   return group
 }
 

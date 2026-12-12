@@ -12,7 +12,7 @@ const { updateCutTrace, hideCutTrace } = require('./core/cut-trace.js')
 const PIPE_PHASES = ['fill1Pipe', 'fill2Pipe', 'coatPipe']
 const SPREAD_PHASES = ['fill1Spread', 'fill2Spread', 'coatSpread']
 const FRUIT_PHASES = ['fill1Fruit', 'fill2Fruit']
-const { CREAM_COLORS } = require('../../core/catalog.js')
+const { colors: CREAM_COLORS } = require('./core/cream-style.js')
 const { normalizeOrder } = require('../../core/orders.js')
 const { COUNTER_TOP } = require('./core/scene-kitchen.js')
 const DISC_SECTORS = 8
@@ -547,6 +547,7 @@ module.exports = {
     const coverage = this.data.spreadProgress
     if (phase === 'coatSpread') {
       // 外层收尾：全部转为光滑奶油
+      this.styleCream(CREAM_COLORS.find(c => c.key === this.creamLayers.coat) || CREAM_COLORS[0])
       this.fillMask('discSmooth')
       this.fillMask('sideSmooth')
       this.clearMask('discRidge')

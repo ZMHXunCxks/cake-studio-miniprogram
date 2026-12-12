@@ -312,7 +312,7 @@
     </block>
 
     <block wx:if="{{phase === 'write'}}">
-      <view class="panel-title">祝福落款</view>
+      <view class="panel-title">祝福落款 · {{wishStyle}}字</view>
       <view class="op-row wish-modes">
         <view class="op-btn small {{wishMode==='plaque'?'op-active':''}}" data-mode="plaque" bindtap="onWishMode">巧克力铭牌</view>
         <view class="op-btn small {{wishMode==='cake'?'op-active':''}}" data-mode="cake" bindtap="onWishMode">蛋糕表面写字</view>

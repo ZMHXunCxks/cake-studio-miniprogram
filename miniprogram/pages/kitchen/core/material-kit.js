@@ -95,8 +95,8 @@ function rebuildPackages(scene, ingredients, assets) {
       if (child === keep || child === keepCap) continue
       child.removeFromParent()
     }
-    // 纸袋、油瓶优先复用 GLB；现有奶瓶没有折顶，复用项目已有奶盒构造。
-    const shell = assets && name !== 'milk' ? assets.create(name + '_shell') : buildPackage(name)
+    // 纸袋和折顶奶盒使用程序化外壳，油瓶复用 GLB。
+    const shell = assets && name === 'oil' ? assets.create(name + '_shell') : buildPackage(name)
     if (shell) {
       group.add(shell)
       group.userData.cap = keepCap || shell.userData.cap || null
@@ -502,7 +502,27 @@ async function attachShelfLabels(page, ingredients, THREE) {
       ctx.font = 'bold 104px sans-serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText(style.text, 256, 134)
+      if (key === 'flour') {
+        // 麦穗印章、双线套色与原纸底共用一张 512 × 256 标签。
+        ctx.fillStyle = '#863e26'
+        ctx.fillRect(28, 28, 456, 42)
+        ctx.fillRect(28, 195, 456, 32)
+        ctx.font = 'bold 85px sans-serif'
+        ctx.fillText(style.text, 296, 136)
+        ctx.strokeStyle = '#aa7129'
+        ctx.lineWidth = 5
+        ctx.beginPath()
+        ctx.moveTo(79,180); ctx.lineTo(79,91); ctx.stroke()
+        ctx.fillStyle = '#be8538'
+        for (let i=0;i<4;i++) for (const side of [-1,1]) {
+          const y=166-i*20
+          ctx.beginPath()
+          ctx.moveTo(79,y)
+          ctx.quadraticCurveTo(79+side*21,y,79+side*25,y-22)
+          ctx.quadraticCurveTo(79+side*4,y-21,79,y)
+          ctx.fill()
+        }
+      } else ctx.fillText(style.text, 256, 134)
 
       const texture = new THREE.CanvasTexture(canvas)
       if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace
@@ -518,13 +538,14 @@ async function attachShelfLabels(page, ingredients, THREE) {
       const local = group.worldToLocal(front.set(center.x, center.y, box.max.z + 0.002))
       group.getWorldScale(scale)
 
-      const w = Math.min(size.x * 0.45, 0.15)
+      const w = key === 'flour' ? size.x * .66 : Math.min(size.x * 0.45, 0.15)
       const h = w / 2
       const label = new THREE.Mesh(
         new THREE.PlaneGeometry(w / scale.x, h / scale.y),
         new THREE.MeshBasicMaterial({ map: texture, transparent: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
       )
       label.position.copy(local)
+      if (key === 'flour') label.position.z = .0267
       label.name = 'package-label-' + key
       label.userData.sourceBounds = { min: box.min.toArray(), max: box.max.toArray() }
       label.userData.widthM = w

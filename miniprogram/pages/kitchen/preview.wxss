@@ -32,6 +32,7 @@ page{height:100%;overflow:hidden}.preview-head{flex:none;padding:16rpx 22rpx 12r
 .preview-controls{padding-top:var(--inset)}
 .product-name{font-size:var(--body)}
 .modes{padding:4rpx 0}
+.chips .chip{min-width:44px;min-height:44px;box-sizing:border-box}
 .chip,.choice{font-size:var(--caption);line-height:1.15}
 .choice{width:128rpx}
 .choice image{display:block;margin:0 auto 4rpx}

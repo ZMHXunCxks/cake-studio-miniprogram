@@ -118,6 +118,81 @@ function hangingDecor(scene) {
     for(let j=0;j<5;j++) leaf(cx+dx*(.56+j*.094),1.598+j*.019,.117,side*.22+(j%2?.85:-.85),.031,.008,0xab7335)
   }
   finish('canvas-tote', Math.PI, 0, 3.1, .96)
+  // 窗墙。沿原图轮廓放样，两处各合并为一次绘制。坐标按正视取样图换算。
+  function cloth(x, y, width, length, lean, fall, z, depth, gathered) {
+    const point = (u,t,offset=0) => {
+      const wave = sin(15*u+1.3*t)+.44*sin(27*u-2*t)+.19*cos(41*u+3*t)
+      const stretch = gathered ? .065+.935*pow(t,.78) : .76+.24*t
+      const a = x + width*(u-.5)*stretch + lean*t + 2*wave*t
+      const b = y + (length+fall*(u-.5))*t + 3*cos(12*u)*t + (gathered ? 0 : 4*sin(u*19)*(1-t))
+      const shade = .81+.25*wave+.045*sin(41*u+16*t)+.05*cos(77*u)-.12*cos(6*t+u)
+      return [a,b,z+depth*(.55+.34*wave+.08*sin(t*8))+offset,shade]
+    }
+    surface(22,12,0xffd39c,(u,t)=>point(u,t))
+    for (const [start,w,tint] of [[.678,.012,0xbb6842],[.715,.042,0xc77a4f],[.786,.012,0xb85f3e],[.966,.02,0xe5b578]]) {
+      surface(22,2,tint,(u,t)=>point(u,start+t*w,.0018))
+    }
+  }
+  function hook(x,y,span,z) {
+    surface(8,12,0x9c6334,(u,t)=>{
+      const a=t*3.6-.32
+      return [x+span*.21*cos(tau*u),y+span*sin(a),z+.012*(1-cos(a))+.003*sin(tau*u),.68+.35*sin(a)]
+    })
+  }
+  function windowPanel(name, centerZ, centerY, scale) {
+    for (let i=0;i<positions.length;i+=3) {
+      positions[i]=(positions[i]-230)*scale
+      positions[i+1]=centerY+(247-positions[i+1])*scale
+    }
+    finish(name,Math.PI/2,-2.6,centerZ,.87)
+  }
+  // 藤篮背板、交错经纬、弧形包边与搭巾。
+  hook(233,93,27,.025)
+  surface(48,6,0x99603a,(u,t)=>[231+85*t*cos(tau*u),244+100*t*sin(tau*u),.007+.015*t*t,.66+.25*t])
+  for(let j=0;j<16;j++){
+    const y=155+j*6, w=83*Math.sqrt(1-((y-244)/102)**2)
+    surface(30,2,0xb9804d,(u,t)=>[231+(u*2-1)*w,y+5*t,.025+.002*sin(15*u*Math.PI+j*3.14),.64+.35*sin(Math.PI*t)])
+  }
+  for(let j=0;j<13;j++){
+    const x=156+j*12
+    surface(2,16,0xb87942,(u,t)=>[x+4*u,244-t*94*Math.sqrt(1-((x-230)/83)**2),.025+.003*cos(15*Math.PI*t+j*Math.PI)])
+  }
+  function weave(u,v){
+    const a=Math.PI*u
+    return [231-(91-22*v)*cos(a),238+v*130+18*sin(a),.018+.116*sin(a)*(1-.2*v)]
+  }
+  surface(36,6,0x86502d,weave)
+  for(let j=0;j<19;j++)surface(48,2,j%3===0?0xd8995d:0xc0874c,(u,t)=>{
+    const [x,y,z]=weave(u,(j+t*.88)/19)
+    return [x,y,z+.003+.004*cos(24*Math.PI*u+Math.PI*j),.74+.35*sin(t*Math.PI)]
+  })
+  for(let j=1;j<24;j++)surface(2,19,0xbf8145,(u,t)=>{
+    const [x,y,z]=weave((j+(u-.5)*.42)/24,t)
+    return [x,y,z+.003-.004*cos(t*Math.PI*19+j*Math.PI),.85+.23*sin(u*Math.PI)]
+  })
+  for(const back of [false,true])surface(72,6,0xe1a565,(u,t)=>{
+    const a=u*Math.PI,b=t*tau,twist=.78+.21*cos(64*a+b)
+    const [x,y,z]=back?[231-87*cos(a),240-99*sin(a),.033]:weave(u,0)
+    return [x-7*cos(a)*cos(b),y+(back?-1:1)*7*sin(a)*cos(b),z+.021+.018*sin(b),twist]
+  })
+  cloth(221,237,107,162,-3,13,.146,.025,false)
+  cloth(232,235,88,169,1,-57,.181,.03,false)
+  windowPanel('basket-weave',2.48,1.61,.003055)
+
+  // 胡桃木挂板、三枚弯钩，前后错层的条纹布巾。下摆贴近墙，给墙上的画留出净空。
+  surface(32,12,0x96562e,(u,t)=>[95+209*u,60+43*t,.008+.014*sin(t*Math.PI),.88+.16*sin(7*u+34*t+sin(8*u))+.07*cos(13*u+49*t)])
+  for(const y of [60,99])surface(30,3,0xbd8046,(u,t)=>[96+207*u,y+5*t,.011+.004*sin(t*Math.PI)])
+  for(const x of [139,203,274]){
+    hook(x,77,15,.028)
+    surface(12,4,0xca8641,(s,t)=>[x+5*cos(tau*s)*t,86+5*sin(tau*s)*t,.053-.005*t*t,.72+.28*sin(tau*s)])
+  }
+  cloth(141,81,69,355,8,-61,.002,.003,true)
+  cloth(202,81,55,376,-5,-72,.002,.003,true)
+  cloth(140,82,91,275,-12,82,.009,.005,true)
+  cloth(202,82,72,192,11,-45,.005,.003,true)
+  cloth(202,82,79,314,1,-66,.011,.004,true)
+  windowPanel('towel-rail',-1.01,1.4,.00318)
+
   return () => {
     for (const model of models) {
       model.removeFromParent()
