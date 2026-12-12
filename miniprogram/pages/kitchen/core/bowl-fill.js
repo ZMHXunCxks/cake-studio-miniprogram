@@ -31,7 +31,15 @@ function createBowlFill(THREE, profile, level, color, roughness = .5, whipped = 
 function updateBowlFill(mesh, level, angle = 0, strength = 0) {
   const data = mesh.userData.fill
   if (!data) return
+  const now = Date.now()
+  // 液面波纹最多 30Hz；进度仍实时保存，下一次绘制取最新液位。
+  // 松手/完成的静态形状立即落地，且不因无效角度变化重复重算法线。
+  const unchanged = data.renderedLevel === level && strength === 0 && data.lastStrength === 0
   data.level = level
+  if (unchanged || (strength > 0 && data.updatedAt !== undefined && now - data.updatedAt < 1000 / 30)) return
+  data.updatedAt = now
+  data.renderedLevel = level
+  data.lastStrength = strength
   const outer = radiusAt(data.profile, level) - .0008
   const position = mesh.geometry.attributes.position
   const stiffness = data.whipped ? Math.max(0, Math.min(1, (level - .033) / .033)) : 0

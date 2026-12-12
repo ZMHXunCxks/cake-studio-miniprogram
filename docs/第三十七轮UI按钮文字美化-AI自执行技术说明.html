@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>第三十七轮UI按钮文字美化</title>
+<style>  @page { size: A4; margin: 15mm 13mm; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 10.5pt; line-height: 1.68; color: #1f2328; }
+  h1 { font-size: 19pt; color: #0b3d63; border-bottom: 2.5px solid #0b3d63; padding-bottom: 8px; margin-bottom: 6px; }
+  h2 { font-size: 14pt; color: #0b3d63; margin-top: 22px; border-left: 5px solid #0b3d63; padding-left: 9px; page-break-after: avoid; }
+  h3 { font-size: 12pt; color: #14507f; margin-top: 15px; page-break-after: avoid; }
+  h4 { font-size: 11pt; color: #14507f; margin-top: 12px; page-break-after: avoid; }
+  p { margin: 7px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 9.2pt; page-break-inside: avoid; }
+  th { background: #e8eef5; color: #0b3d63; border: 1px solid #b8c8da; padding: 5px 7px; text-align: left; }
+  td { border: 1px solid #c8d4e0; padding: 5px 7px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f7fafc; }
+  code { background: #eef2f6; padding: 1px 5px; border-radius: 3px; font-family: Consolas, monospace; font-size: 9.2pt; color: #a0321e; }
+  pre { background: #1f2933; color: #e6edf3; padding: 10px 12px; border-radius: 5px; overflow-x: auto; font-family: Consolas, monospace; font-size: 8.6pt; line-height: 1.5; page-break-inside: avoid; white-space: pre-wrap; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  blockquote { background: #f0f7ff; border-left: 5px solid #0b3d63; padding: 9px 13px; margin: 12px 0; color: #33415a; page-break-inside: avoid; }
+  ul, ol { margin: 7px 0 7px 22px; padding: 0; }
+  li { margin: 3px 0; }
+  hr { border: none; border-top: 1px solid #d5dde5; margin: 18px 0; }
+  a { color: #0b3d63; }
+  img { max-width: 100%; max-height: 420px; object-fit: contain; border: 1px solid #c8d4e0; border-radius: 4px; margin: 8px 0 4px; page-break-inside: avoid; }
+  .figcap { font-size: 9pt; color: #5a6b7d; margin: 2px 0 14px; }
+</style>
+</head>
+<body>
+<h1>第三十七轮 UI 按钮与文字美化 · AI 自执行技术说明</h1>
+<p>2026-12-12　　执行方：Codex　　监督方：WorkBuddy　　状态：<b>待用户确认后放行</b></p>
+<blockquote><b>10:09 升级为「加大力度版」+「备份先行」</b>：用户追加两项要求——① UI 改造四项手段全选（视觉质感升级、布局层级重排、加图标/图形点缀、建统一设计规范）；② <b>R37 动手前先备份到 Git 与 GitHub，确保可回退</b>。以下第零、一、三、四节已按新要求重写。暖色调、3D 画面、js 逻辑、文案语义、双槽存档五条红线不变。</blockquote>
+<h2>执行铁律（不可违反）</h2>
+<ol><li>只改本文件第五节白名单内的文件；先取证再改，改前必须保存所有白名单 WXSS 与相关 WXML 的字节哈希。</li><li><b>功能零变化</b>：不改任何 <code>.js</code>，不动 3D 画面／模型／贴图／canvas 尺寸逻辑，不改商品、订单、价格、存档。本轮只改控件外观。</li><li><b>存档双槽红线</b>：真实槽 <code>1487820085</code>（4900 金币／6 级／20 单／22 件，SHA <code>3207ebfd…</code>）绝对不动；只用测试槽 <code>2024742840</code>（4387 金币／5 级／15 单／21 件，含 weigh 断点），每组测完逐键还原至 <code>RESTORE-OK keys=2 globalSave=一致</code>。</li><li><b>Git 例外</b>：仅第零节授权的"R37 前备份 commit + push"允许；R37 本身的代码改动<b>不 commit、不 push、不打包、不发布</b>。截图一律存 <code>build/r37-20261212/codex/</code>，不放桌面。</li><li>性能红线不变：像素比上限 2、不开实时阴影、setData ≤ 2 次/秒、onHide 停帧与 onUnload 释放 renderer 均不动。</li><li>每处改动要能用一句话说清"为什么更好看且不影响操作"，说不清就不改。加大力度不等于乱改，每层改动都要有统一规则。</li></ol>
+<h2>零、备份先行（R37 动手前必须完成，已完成才准改 UI）</h2>
+<p>用户明确要求："先备份 git 和备份到 GitHub，免得回退不了"。当前工作区状态（WorkBuddy 10:09 实测）：</p>
+<ul><li>当前分支 <code>visual-reproduction-v21</code>，HEAD <code>22ae126</code>，与 <code>origin/visual-reproduction-v21</code> 同步；远端 <code>origin</code> = <code>https://github.com/ZMHXunCxks/cake-studio-miniprogram.git</code></li><li><b>14 个已修改文件</b>（R25～R36 的产品改动尚未提交），这是真正的回退点——只按 HEAD 打 tag 会丢掉这些成果</li><li><b>347 个未跟踪文件</b>：其中 <code>build/</code> 242 个（多为 <code>_r<i>.cjs</code> 探针，<code>.gitignore</code> 对 <code>!/build/</i>.cjs</code> 放行会被收进去）、<code>docs/</code> 96 个（含 PDF、报告、截图）、<code>output/</code>、<code>generated-images/</code>、中文文件名文档等</li></ul>
+<h3>备份步骤（严格按此执行，禁止 <code>git add -A</code>／<code>git commit -a</code>）</h3>
+<ol><li>确认当前分支：<code>git status --short --branch</code>、<code>git log --oneline -1</code>，记录 HEAD 与分支名。</li><li><b>精确 add 产品代码</b>——把这 14 个已改文件逐个 <code>git add</code>，不要用批量通配符：</li><li><code>AGENTS.md</code></li><li><code>miniprogram/core/catalog.js</code>、<code>miniprogram/core/orders.js</code></li><li><code>miniprogram/images/shop/nailong.jpg</code></li><li><code>miniprogram/pages/kitchen/kitchen.js</code>、<code>assembly.js</code>、<code>finishing.js</code>、<code>preview.js</code>、<code>preview.wxml</code></li><li><code>miniprogram/pages/kitchen/core/bowl-fill.js</code>、<code>cake-decor.js</code>、<code>fruit-models.js</code>、<code>kitchen-assets.js</code>、<code>scene-kitchen.js</code></li><li>同时 <code>git add</code> 本轮任务书三件：<code>docs/第三十七轮UI按钮文字美化-AI自执行技术说明.{md,html,pdf}</code>。</li><li><b>绝不 add</b>：<code>build/</code> 下任何探针与截图、<code>docs/</code> 下的报告/截图/PDF 历史件、<code>output/</code>、<code>generated-images/</code>、任何存档 JSON、<code>project.private.config.json</code>、桌面文件。提交前用 <code>git diff --cached --stat</code> 逐项核对暂存清单，确认只有上述 17 个文件。</li><li>提交：<code>git commit -m "backup: R36 完成态，R37 前可回退点"</code>。</li><li>推送：<code>git push origin visual-reproduction-v21</code>。若远端拒绝或网络失败，如实报告，不反复重试、不换远端、不强推。</li><li>验证：<code>git ls-remote origin visual-reproduction-v21</code> 得到的 commit 与本地 <code>git log --oneline -1</code> 一致；把结果写入 <code>build/r37-20261212/codex/backup-audit.json</code>。</li><li><b>备份完成后才开始 R37 改动</b>。若备份失败，停下报告用户，不改 UI。</li></ol>
+<blockquote>回退方式（写进交付说明）：<code>git reset --hard <备份commit></code> 可回到 R37 前状态；该 commit 已在 GitHub，换设备也能取回。main 分支 <code>ahead 4</code> 是历史状态，本轮不碰。</blockquote>
+<h2>一、本轮目标与已拍板决策</h2>
+<p>用户 08:56 提出，经「方案拷问官」5 分支确认，10:09 追加力度选择，全部有明确答案：</p>
+<table><thead><tr><th>分支</th><th>已定结论</th></tr></thead><tbody><tr><td>范围</td><td>美化界面上的<b>按钮和文字控件</b>，不动 3D 画面。全局（厨房／首页／商城／试摆）统一，不只是一屏</td></tr><tr><td>风格</td><td><b>保留暖色</b>（米白 + 绿 + 金），不推翻配色</td></tr><tr><td>与结构优化关系</td><td>代码结构已在 R36 单独做完；本轮只做 UI</td></tr><tr><td>目标</td><td>更好看、更好点；按钮更大、更有质感、层级更清楚</td></tr><tr><td>边界</td><td>只改样式（WXSS）+ 必要 WXML 的 class／结构；不动 <code>bindtap</code>／<code>data-*</code>／canvas／文案语义</td></tr><tr><td><b>加大力度（10:09 新增，四项全选）</b></td><td>① 视觉质感升级：柔和阴影、细微渐变、描边、按压反馈、字重字距分级 ② 布局层级重排：按钮重新分组，主/次/危险操作分级，欣赏态三按钮卡片式或大小分级 ③ 加图标/图形点缀：用字符或 CSS 画，不引入新图片素材 ④ 建统一设计规范：定义字号/圆角/间距/色阶标准，全局一次性对齐</td></tr></tbody></table>
+<p>不承诺性能提升。R35 已证明卡顿是测试探针假象，本轮严禁以"优化"为名改逻辑。</p>
+<h2>二、现状证据</h2>
+<h3>2.1 用户截图（原图 <code>clipboard-2026-12-12T00-47-46-525Z-3774432b.jpg</code>）</h3>
+<p>厨房页"欣赏态"：顶部一排 3 个大按钮（再看结果／继续下一单／回到主界面），下面 HUD 一排小按钮（回到操作位／视角／背景装饰／重做本单），再下一行视角小标签（全景／全景／正面／左侧／右侧／已存／顶视／局部动作／视角／写字）与步骤条。视觉问题：<b>字号偏小、间距拥挤、圆角不统一、深色/米色/金色混杂</b>。</p>
+<h3>2.2 样式加载链（关键，改错文件会无效）</h3>
+<p><code>@import</code> 关系：</p>
+<ul><li><code>pages/kitchen/kitchen.wxss:1</code> → <code>styles/bakery-theme.wxss</code></li><li><code>pages/kitchen/preview.wxss:1</code> → <code>styles/bakery-theme.wxss</code></li><li><code>pages/shop/shop.wxss:1</code> → <code>styles/bakery-theme.wxss</code></li></ul>
+<p><code>bakery-theme.wxss</code> 用的是<b>双 class 选择器</b>（<code>.stage .hud-item</code>、<code>.shop .buy-btn</code>、<code>.preview-page .choice</code> 等），优先级高于页面自己的单 class 规则；且 import 在前、页面规则在后。<b>结论：只改 <code>kitchen.wxss</code> 的 <code>.hud-item</code> 不会生效</b>，真正生效的颜色／边框规则在 <code>bakery-theme.wxss</code> 第 2–70 行，字号／间距／尺寸规则分散在两个文件。必须改在真正生效的选择器上，并以模拟器截图验证。</p>
+<h3>2.3 改前基线数字（代码锚点）</h3>
+<p>厨房 <code>kitchen.wxss</code>：</p>
+<ul><li><code>.hud-item</code> 字号 21rpx、内边距 13rpx 11rpx、圆角 12rpx</li><li><code>.step</code> 字号 19rpx（步骤条，偏小）</li><li><code>.op-btn,.mini-btn</code> 最小高 56rpx、字号 24rpx、圆角 12rpx、内边距 9rpx 8rpx</li><li><code>.op-main</code> 最小高 64rpx、字号 26rpx</li><li><code>.hud-tip</code> 字号 21rpx</li><li><code>.admire-reopen/.admire-next/.admire-home</code> 高 88rpx、字号 26rpx、圆角 999rpx</li><li><code>.result-next</code> 高 88rpx、字号 30rpx、圆角 20rpx</li></ul>
+<p>共享 <code>bakery-theme.wxss</code>：<code>.stage .hud-item</code> 等为深色底（#382b22 / #f3e6d2），<code>.stage .op-btn,.mini-btn</code> 为 #342b23，主按钮 <code>.stage .op-main</code> 为金 #edc47c；商城 <code>.shop .tab</code>、<code>.shop .buy-btn</code> 同主题。</p>
+<p>首页 <code>home.wxss</code>：<code>.enter,.shop-enter</code> 最小高 110rpx、字号 29rpx、圆角 18rpx；<code>.level-badge</code> 22rpx。商城 <code>shop.wxss</code>：<code>.tab</code> 字号 25rpx、圆角 14rpx；<code>.buy-btn</code> 字号 23rpx、圆角 12rpx。</p>
+<h2>三、改法（四项手段，按统一规范执行）</h2>
+<p><b>统一原则</b>：先定规范再改文件；色相保持暖色，只调整明度/透明度层次；canvas 与 viewport 尺寸计算、绑定、文案语义一律不动。</p>
+<h3>手段 4（先做）：建立统一设计规范</h3>
+<p>在 <code>bakery-theme.wxss</code> 顶部以注释形式写明一套 token，并让所有页面对齐：</p>
+<ul><li>字号阶梯：辅助 22rpx / 正文 26rpx / 主按钮 28rpx / 标题 32rpx</li><li>圆角阶梯：小控件 16rpx / 卡片 20rpx / 胶囊 999rpx</li><li>间距阶梯：控件内 8/12rpx、控件间 12/16rpx、区块间 20/24rpx</li><li>色阶：保留现有米白 <code>#fffdf8</code>、绿 <code>#425d4b</code>、金 <code>#edc47c</code>；只允许用 <code>rgba()</code> 做透明度层次与 <code>linear-gradient()</code> 做同色系渐变，不引入新色相</li><li>把这套规则写成文件内注释，交付时贴出，作为监督核对依据</li></ul>
+<h3>手段 1：视觉质感升级</h3>
+<ul><li>主按钮：同色系细微渐变 + 柔和投影（<code>box-shadow: 0 4rpx 12rpx rgba(...)</code>）+ 1rpx 同色描边</li><li>按压反馈：给 <code>:active</code> 加 <code>transform: scale(.97)</code> 与亮度变化（参考现有 <code>.result-next:active</code>、<code>.admire-next:active</code> 写法）</li><li>字重字距：主按钮 <code>font-weight:600</code>、辅助文字降低对比度；标题保留现有 Georgia 字族</li><li>阴影不得遮挡 3D 画面、不得造成按钮文字模糊</li></ul>
+<h3>手段 2：布局层级重排</h3>
+<ul><li>HUD 与操作区按钮重新分组：主操作（确认/继续/出品）用实心主按钮，次操作（视角/改位置/返回）用描边或浅底，危险操作（重做本单/刮净/撤销）用低饱和暖色区分——<b>只靠现有色阶的明度/描边区分，不引入红绿等新色相</b></li><li>欣赏态三按钮（再看结果／继续下一单／回到主界面）改成主次分级："继续下一单"实心金色增大，"再看结果""回到主界面"描边次级；保证 390rpx 宽屏不换行、不截断</li><li>步骤条从纯文字下划线改成小圆点/短横 + 文字，当前步骤加重（只改 class 样式，不改步骤名）</li><li>层级重排若需调整 WXML，只动 class 与 view 嵌套，不动 <code>bindtap</code>／<code>data-*</code></li></ul>
+<h3>手段 3：加图标/图形点缀</h3>
+<ul><li>用<b>字符或 CSS 画</b>的小图标（如 <code>›</code>、<code>＋</code>、<code>✓</code>）点缀在按钮文字旁，提升识别度</li><li><b>不引入任何新图片素材</b>；若确需图片，列为待拍板项停下</li><li>图标用 <code><text></code> 或伪元素 <code>::before</code> 实现，不改按钮文字语义、不改 <code>bindtap</code></li></ul>
+<h3>手段 5（穿插全程）：不动清单</h3>
+<p>canvas 与 viewport 的高度计算、<code>bindtap</code>／<code>data-*</code>、任何 <code>.js</code>、任何文案内容、<code>@media</code> 里的高度断点数值（如必须调整，单列说明理由）。</p>
+<h2>四、验收标准（全部要贴数字／证据）</h2>
+<ol><li><b>备份先行证据</b>：按第零节完成 commit + push，贴出 <code>backup-audit.json</code>、暂存清单（17 个文件）、<code>git ls-remote</code> 与本地 HEAD 一致的输出。备份没完成就改 UI，视为违规。</li><li><b>功能不退化</b>：R25～R36 适用回归脚本全部实跑，贴出每项输出与通过数，逐项与 R36 一致。至少含 R25 抹面 7/7、挤花装饰 9/9；R26 9/9；R28 袋缘 10/10；R30 试摆 6/6、奶龙 5/5；R31 评分 10/10；R32 袋子 4/4、金黄 3/3、朝向 5/5；R33 4/4；R34 8/8；R35 三阶段 0→100 各 8/8；R36 15/15。任何一项退化即不算完成。</li><li><b>视觉对照</b>：改前改后同状态、同视角截图（首页／厨房操作台／厨房欣赏态／商城／试摆），用 <code>build/_r37-pixels.cjs</code> 给出量化差异：按钮包围盒宽高、字号、间距、圆角、阴影有无；逐页贴出改前改后数字对照表，不只凭肉眼。</li><li><b>设计规范落地</b>：贴出统一 token 注释段，逐页列出"哪些控件对齐了哪条规范"，监督按此逐项核对。</li><li><b>不挤画面</b>：厨房 canvas 可见区域改前改后对比，按钮加大与阴影不得遮挡 3D 画面、不得让 iPhone 12/13 Pro 390×844 与 390×753 出现换行、溢出或按钮被截断。</li><li><b>存档双槽</b>：按铁律 3，贴出两槽起止 SHA、金币／等级／单数／件数、mtime，测试槽 <code>RESTORE-OK</code> 逐键一致。</li><li><b>起止哈希</b>：除第零节备份 commit 外，R37 改动只动白名单文件；其余所有跟踪文件起止 SHA 逐字节一致。WXML 若改，逐行说明"只动 class／结构与图标元素，未动绑定与文案语义"。</li><li><b>编译与可点</b>：微信开发者工具重新编译无 WXSS 报错，首页／厨房／试摆／商城均可进入且所有按钮可点（模拟器实测贴截图）。</li><li><b>真机未测如实标</b>。R37 改动本身不 commit／push／打包。看板第三节追加 R37 行，追加而不覆盖历史。</li></ol>
+<h2>五、白名单 / 禁改清单</h2>
+<p><b>允许改</b>（样式与必要结构）：</p>
+<ul><li><code>miniprogram/styles/bakery-theme.wxss</code>（共享调色板 + 统一规范注释，主战场）</li><li><code>miniprogram/pages/kitchen/kitchen.wxss</code></li><li><code>miniprogram/pages/kitchen/preview.wxss</code></li><li><code>miniprogram/pages/home/home.wxss</code></li><li><code>miniprogram/pages/shop/shop.wxss</code></li><li><code>miniprogram/app.wxss</code></li><li>上述页面对应 <code>.wxml</code>：可调 class／view 嵌套／加图标元素，不动绑定、canvas、文案语义</li></ul>
+<p><b>禁改</b>：所有 <code>.js</code>（含 <code>kitchen.js</code>／<code>assembly.js</code>／<code>finishing.js</code>／<code>preview.js</code>／<code>core/</code>）、<code>cake-geometry.js</code>／<code>storage.js</code>／<code>orders.js</code>、3D／模型／贴图／几何、商品／订单／价格／存档逻辑、方法签名、<code>app.json</code>／<code>project.config.json</code>、任何文案内容与新图片素材。</p>
+<h2>六、需要用户拍板的决策点</h2>
+<p>无新增——拷问 5 项 + 力度 4 项均已拍板。<b>例外</b>：① 实测发现"加大按钮/阴影会挤压 3D 画面，无法兼顾"；② 图标确需新图片素材。两种都把冲突与备选写进看板"待确认"栏并停下，不自行取舍。</p>
+<h2>七、附录</h2>
+<ul><li>用户截图：<code>C:/Users/ZMH/.workbuddy/clipboard-images/clipboard-2026-12-12T00-47-46-525Z-3774432b.jpg</code>（厨房欣赏态 UI 参考；08:56 另一张是 Codex 收尾截图，非 UI）</li><li>样式文件规模：kitchen.wxss 241 行、bakery-theme.wxss 81 行、home.wxss 28 行、shop.wxss 24 行、app.wxss 29 行</li><li>证据目录：<code>build/r37-20261212/codex/</code>；探针脚本：<code>build/_r37-*.cjs</code></li><li>Git 现状（10:09 实测）：分支 <code>visual-reproduction-v21</code>、HEAD <code>22ae126</code>、origin <code>https://github.com/ZMHXunCxks/cake-studio-miniprogram.git</code>、14 个已改文件、347 个未跟踪文件、main 分支 <code>ahead 4</code></li><li>R36 基线：15/15 通过、四文件白名单、345 文件哈希一致、真实槽 4900 金币未动、测试槽 RESTORE-OK</li><li>项目协作铁律见 <code>AGENTS.md</code>；进度看板 <code>docs/进度看板.md</code> 第三节追加 R37 行</li></ul>
+</body>
+</html>

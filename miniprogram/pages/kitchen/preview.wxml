@@ -5,6 +5,10 @@
   <canvas type="2d" id="tex-floor" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-fruit" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-wood" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-wood-beam" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-tool-wood" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cake-crust" class="tex-canvas"></canvas>
+  <canvas type="2d" id="tex-cake-crumb" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-kraft" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-milk" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-plant" class="tex-canvas"></canvas>

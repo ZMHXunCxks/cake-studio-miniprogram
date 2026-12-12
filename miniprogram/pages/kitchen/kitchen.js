@@ -771,7 +771,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       if (fps !== this._lastFps || triangles !== this._lastTri) {
         this._lastFps = fps
         this._lastTri = triangles
-        this.setData({ fps, triangles })
+        // 搅动时统计照常，读数并入下一次进度刷新，避免另开 UI 消息。
+        if (!this.isStirPhase() || now - (this._lastStirAt || 0) >= 500) this.setData({ fps, triangles })
       }
     }
   },
@@ -1257,10 +1258,19 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
   },
 
+  getStirCenter(bowl) {
+    // 碗组原点在碗底，投影比可见液面偏低；画圈应围绕液面而非碗底。
+    const key = this.data.phase === 'whip' ? 'foam' : this.data.phase === 'fold' ? 'finalBatter' : 'yolkBatter'
+    const level = bowl.contents[key].userData.fill?.level || .045
+    const v = bowl.group.localToWorld(new THREE.Vector3(0, level, 0)).project(this.camera)
+    return { x: (v.x * .5 + .5) * this.width, y: (-v.y * .5 + .5) * this.height }
+  },
+
   addStirProgress(delta, radius, dt) {
     // 任务二：入模动画期间阶段仍是 fold，必须屏蔽搅拌，否则会再次触发「翻拌完成」。
     if (this._pouring) return
-    if (radius < 24 || delta > 1.2 || delta <= 0) return
+    // 容许在液面上轻轻画小圈，仍过滤中心抖动与角度跳变。
+    if (radius < 12 || delta > 1.2 || delta <= 0) return
 
     if (this.data.phase === 'fold') {
       const speed = (delta / Math.max(dt, 1)) * 1000
@@ -1280,12 +1290,25 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.stirAngle = (this.stirAngle || 0) + delta
     const p = Math.min(100, Math.round((this.stirAngle / STIR_TARGET) * 100))
     const now = Date.now()
-    if (p !== this.data.stirProgress && now - (this._lastStirUi || 0) > 80) {
+    // 3D 液面独立跟随原始进度，避免界面限频后液位也每半秒跳一次。
+    if (p !== this._lastStirVisualProgress || this._stirVisualPhase !== this.data.phase) {
+      this._lastStirVisualProgress = p
+      this._stirVisualPhase = this.data.phase
+      this.updateStirVisual(p)
+    }
+    if (p !== this.data.stirProgress && (p >= 100 || now - (this._lastStirUi || 0) >= 500)) {
       this._lastStirUi = now
       const patch = { stirProgress: p }
       if (this.data.phase === 'whip') patch.whipStage = whipStageText(p)
+      if (this._pendingSugarNote) {
+        patch.sugarNote = this._pendingSugarNote
+        this._pendingSugarNote = null
+      }
+      if (this.data.isDevtools && this._lastFps !== undefined) {
+        patch.fps = this._lastFps
+        patch.triangles = this._lastTri
+      }
       this.setData(patch)
-      this.updateStirVisual(p)
     }
     if (p >= 100) this.completeStir()
   },
@@ -1300,7 +1323,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       const foam = this.bowlB.contents.foam
       this.bowlB.contents.whites.visible = false
       foam.visible = true
-      updateBowlFill(foam, .029 + p / 100 * .037)
+      const strength = p >= 100 ? 0 : Math.max(0, 1 - (Date.now() - (this._lastStirAt || 0)) / 300)
+      updateBowlFill(foam, .029 + p / 100 * .037, this._stirMotionAngle || 0, strength)
       this.bowlB.contents.peaks.position.y = foam.userData.fill.level
       const stiffness = Math.max(0, Math.min(1, (p - 54) / 46))
       this.bowlB.contents.peaks.visible = stiffness > 0
@@ -1360,7 +1384,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this._sugarUsed = used
       if (used > 0) {
         const label = ['鱼眼大泡时加第一次糖', '泡沫细腻时加第二次糖', '湿性发泡时加最后一次糖'][used - 1]
-        this.setData({ sugarNote: label })
+        this._pendingSugarNote = label
       }
     }
   },
@@ -2755,6 +2779,16 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     })
   },
 
+  assemblyBagHit(t) {
+    if (this.raycaster.intersectObject(this.bag, true).length) return true
+    // 手指压到袋缘时，触点中心可能落在网格外；只在拿袋子时容许约12px偏差。
+    // 借用 assemblyHit 更新射线，不落笔；进入坯面后的奶油落点仍用原始触点。
+    return [[-12,0],[12,0],[0,-12],[0,12],[-8,-8],[-8,8],[8,-8],[8,8]].some(([dx,dy]) => {
+      this.assemblyHit({ x: t.x + dx, y: t.y + dy })
+      return this.raycaster.intersectObject(this.bag, true).length > 0
+    })
+  },
+
   onTouchStart(e) {
     if (DEBUG_TOUCH) this.noteDebug('start', null, null, '入口')
     if (this.data.pendingMaterial || this.data.orderDetailsOpen || this.data.scoreDetailsOpen) {
@@ -2788,6 +2822,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       const tapOnly = this.data.phase.endsWith('Fruit') || ['pipe','deco'].includes(this.data.phase)
       const hit = !this.data.viewMode && (assembly ? this.assemblyHit(t) : tapOnly && this.finishingHit(t))
       this.gesture = {kind:hit ? (tapOnly ? 'tap' : 'paint') : 'view',start:{x:t.x,y:t.y},phase:this.data.phase}
+      // 袋身在坯面外：拿起袋子后等待进入坯面，不能把整段拖动锁成转视角。
+      if (!hit && assembly && this.data.phase.endsWith('Pipe') && !this.data.viewMode &&
+          this.bag.visible && this.assemblyBagHit(t)) this.gesture.kind = 'bagDrag'
       if (this.gesture.kind==='paint') this.assemblyTouch(t)
       if (DEBUG_TOUCH) this.noteDebug('start', t, !!hit, '蛋糕阶段 assembly=' + assembly + ' tapOnly=' + tapOnly)
       // R11：挤花按下就出第一朵（原来要等松手），并进入按住连挤；松手才停。
@@ -2800,7 +2837,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     if (this.isStirPhase()) {
       const bowl = this.currentBowl()
-      this.stirCenter = bowl ? this.getScreenCenter(bowl.group) : { x: this.width / 2, y: this.height / 2 }
+      this.stirCenter = bowl ? this.getStirCenter(bowl) : { x: this.width / 2, y: this.height / 2 }
       const rim = bowl.group.localToWorld(new THREE.Vector3(.11, .058, 0)).project(this.camera)
       const radius = Math.max(66, Math.min(this.width * .32, Math.abs((rim.x * .5 + .5) * this.width - this.stirCenter.x) + 20))
       if (Math.hypot(t.x-this.stirCenter.x,t.y-this.stirCenter.y)>radius) {
@@ -2825,25 +2862,35 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     if (DEBUG_TOUCH) this.noteDebug('move', t, null, '进入')
 
+    // 已捕获的手势先处理。连挤只跟随触点，其他手势可在本次移动中切换。
     if (this.gesture) {
-      const g = this.gesture
-      if (g.phase !== this.data.phase) {
+      const gesture = this.gesture
+      if (gesture.phase !== this.data.phase) {
         if (DEBUG_TOUCH) this.noteDebug('move', t, null, '手势阶段与当前阶段不一致，丢弃')
         return
       }
-      // R11：按住连挤期间手指移动只更新落点，不转镜头（否则一朵都连不起来）
-      if (g.kind === 'pipeHold') { g.last = { x: t.x, y: t.y }; this._last = {x:t.x,y:t.y}; return }
-      if (g.kind === 'decorPlace') { g.last = t; this.previewDecorAt(t) }
-      if (g.kind==='tap' && Math.hypot(t.x-g.start.x,t.y-g.start.y)>TOUCH_TAP_SLOP) g.kind='view'
-      if (g.kind==='view' && !this.data.decorPanelOpen && this.isAssemblyPhase() && !this.data.viewMode &&
-          Math.hypot(t.x-g.start.x,t.y-g.start.y)<=28 && this.assemblyHit(t)) g.kind='paint'
-      if (g.kind==='paint') this.assemblyTouch(t)
-      if (g.kind==='view') this.dragCamera(t.x-this._last.x,t.y-this._last.y)
-      if (DEBUG_TOUCH) this.noteDebug('move', t, g.kind === 'paint', '手势=' + g.kind)
-      this._last = {x:t.x,y:t.y}
+      if (gesture.kind === 'pipeHold') {
+        gesture.last = { x: t.x, y: t.y }
+      } else {
+        if (gesture.kind === 'decorPlace') {
+          gesture.last = t
+          this.previewDecorAt(t)
+        }
+        // 拿袋后进入坯面即可落笔。普通转视角只有起点附近能转为涂抹。
+        if (gesture.kind === 'bagDrag' && this.assemblyHit(t)) gesture.kind = 'paint'
+        if (gesture.kind === 'tap' && Math.hypot(t.x - gesture.start.x, t.y - gesture.start.y) > TOUCH_TAP_SLOP) gesture.kind = 'view'
+        if (gesture.kind === 'view' && !this.data.decorPanelOpen && this.isAssemblyPhase() && !this.data.viewMode &&
+            Math.hypot(t.x - gesture.start.x, t.y - gesture.start.y) <= 28 && this.assemblyHit(t)) gesture.kind = 'paint'
+
+        if (gesture.kind === 'paint') this.assemblyTouch(t)
+        if (gesture.kind === 'view') this.dragCamera(t.x - this._last.x, t.y - this._last.y)
+        if (DEBUG_TOUCH) this.noteDebug('move', t, gesture.kind === 'paint', '手势=' + gesture.kind)
+      }
+      this._last = { x: t.x, y: t.y }
       return
     }
 
+    // 未捕获手势时，画圈按碗心算角度，其余拖动按相邻触点转视角。
     if (this.isStirPhase()) {
       if (!this.stirCenter || this.stirPhase !== this.data.phase) return
       const dx = t.x - this.stirCenter.x

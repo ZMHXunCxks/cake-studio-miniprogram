@@ -15,6 +15,26 @@ function texture(sample, size = 128) {
   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true
   return t
 }
+// 切片继续显示金黄顶面；只重分配平顶的材质，保留原顶点、切刀高度和底面内胚。
+function goldenSliceGeometry(height, crowned = false) {
+  const geometry = cakeSliceGeometry(THREE, height, crowned)
+  if (crowned) return geometry
+  const position = geometry.attributes.position, index = geometry.index
+  const crust = [], crumb = []
+  for (const group of geometry.groups) {
+    for (let k = group.start; k < group.start + group.count; k += 3) {
+      const a = index.getX(k), b = index.getX(k + 1), c = index.getX(k + 2)
+      const top = [a, b, c].every(i => Math.abs(position.getY(i) - height / 2) < 1e-7)
+      ;(top || group.materialIndex === 0 ? crust : crumb).push(a, b, c)
+    }
+  }
+  geometry.setIndex(crust.concat(crumb))
+  geometry.clearGroups()
+  geometry.addGroup(0, crust.length, 0)
+  geometry.addGroup(crust.length, crumb.length, 1)
+  return geometry
+}
+
 function createAssetKit(scene) {
   const wood=texture((x,y)=>{const warp=Math.sin(x*.045)*1.9+Math.sin(x*.017+y*.006)*2.2,fine=Math.sin((y+warp)*.55)*3.2+Math.sin((y+warp)*1.35+1.7)*1.4,fleck=Math.sin(x*.21+y*.09)*1.2+Math.sin(x*.53-y*.17)*.8,seam=y%40<2?-10:0,light=Math.max(0,1-Math.hypot((x-38)/70,(y-62)/58));return [158+fine+fleck+light*22+seam,108+fine*.72+fleck+light*20+seam*.7,64+fine*.45+light*16+seam*.4,255]})
   const cloth=texture((x,y)=>{const thread=1.1*Math.sin(x*Math.PI/2)+1.1*Math.sin(y*Math.PI/2);return [232+thread,222+thread,203+thread,255]})
@@ -176,7 +196,7 @@ function createAssetKit(scene) {
     layer.material.color.copy(old.color);ctx.spongeMat=layer.material
     const cutSurface=layer.material.clone();cutSurface.color.setHex(0xffe3a7)
     for(const [index,s] of ctx.slices.entries()){
-      s.geometry.dispose();s.geometry=cakeSliceGeometry(THREE,ctx.SLICE_H,index===2)
+      s.geometry.dispose();s.geometry=goldenSliceGeometry(ctx.SLICE_H,index===2)
       s.material=[ctx.spongeMat,cutSurface];s.userData.assetModel='cake_slice'
     }
     ctx.sponge.material=ctx.spongeMat.clone()
@@ -186,7 +206,7 @@ function createAssetKit(scene) {
     remainderCut.vertexColors=false
     remainderCut.needsUpdate=true
     ctx.remainder.geometry.dispose()
-    ctx.remainder.geometry=cakeSliceGeometry(THREE,ctx.SLICE_H*2)
+    ctx.remainder.geometry=goldenSliceGeometry(ctx.SLICE_H*2)
     ctx.remainder.material=[ctx.sponge.material,remainderCut,remainderCut]
     ctx.spongeMat.vertexColors=false
     ctx.spongeMat.side=THREE.DoubleSide

@@ -51,6 +51,20 @@ module.exports = {
       .map(id => this.getCanvas(id)))
     if (this._disposed) return
 
+    // CircleGeometry 只有中心和外圈，抬高中心仍是直线锥面，会被弧形顶冠穿出。
+    // 增加径向采样落实原有弧面；保留半径、平面 UV 和两层奶油的高度。
+    const topGeometry = new THREE.RingGeometry(0, .157, 64, 8)
+    const topPosition = topGeometry.attributes.position
+    for (let i = 0; i < topPosition.count; i++) {
+      const radius = Math.hypot(topPosition.getX(i), topPosition.getY(i)) / .157
+      topPosition.setZ(i, .010 * Math.max(0, 1 - radius * radius))
+    }
+    topGeometry.computeVertexNormals()
+    ;['ridge', 'smooth'].forEach((key, index) => {
+      this.outer.top[key].geometry.dispose()
+      this.outer.top[key].geometry = index ? topGeometry.clone() : topGeometry
+    })
+
     defs.forEach(([key, w, h], index) => {
       const canvas = canvases[index]
       canvas.width = w
@@ -148,7 +162,7 @@ module.exports = {
     if (a) {
       const slice = this.slices[a.index]
       this.cake.add(slice); slice.position.copy(a.originLocal)
-      slice.scale.set(1,1,1); slice.rotation.z=0
+      slice.scale.set(1,1,1); slice.rotation.set(0,0,0)
     }
     if (this.data.sliceCount === 0 && this.sponge) {
       this.sponge.visible = true
@@ -211,7 +225,7 @@ module.exports = {
       const u=ease((ms-2050)/350);knife.position.lerpVectors(exit,new THREE.Vector3(.23,a.cutY,.51),u);knife.rotation.y=0
     }else{
       hideCutTrace(this.cutTrace)
-      if(!a.from){this.scene.attach(slice);a.from=slice.position.clone()}
+      if(!a.from){this.scene.attach(slice);a.from=slice.position.clone();a.parkQuaternion=slice.quaternion.clone()}
       const park = new THREE.Vector3(a.index===2?.34:-.34,COUNTER_TOP+this.SLICE_H/2+.001,.30)
       const u=ease((ms-2400)/800)
       slice.position.lerpVectors(a.from,park,u);slice.position.y+=.034*Math.sin(Math.PI*u)
@@ -219,7 +233,9 @@ module.exports = {
       // 随移开距离线性提亮到原色。用材质颜色插值实现，不开实时阴影。
       const lit = Math.min(1, u * 1.35)
       this.applyRevealShade(a.index, lit)
-      slice.rotation.z=ms<3200?.012*Math.sin(Math.PI*u):.0015*Math.sin((ms-3200)/200*Math.PI*2)*(1-ease((ms-3200)/200))
+      // attach 后欧拉角可能以 X/Z 同时为 π 表达水平朝向，单独清 Z 会把片翻面。
+      slice.quaternion.copy(a.parkQuaternion)
+      slice.rotateZ(ms<3200?.012*Math.sin(Math.PI*u):.0015*Math.sin((ms-3200)/200*Math.PI*2)*(1-ease((ms-3200)/200)))
       knife.position.lerpVectors(new THREE.Vector3(.23,a.cutY,.51),this.serratedHome,ease((ms-2400)/550));knife.rotation.y=this.serratedHomeRot.y*ease((ms-2400)/550)
       this.spatula.visible=true;this.spatula.rotation.set(0,0,0);this.spatula.scale.set(1.35,1,1.5)
       this.spatula.position.copy(slice.position).add(new THREE.Vector3(0,-this.SLICE_H/2-.003,.08))
@@ -227,7 +243,7 @@ module.exports = {
       if(this.cutCrumbs)this.cutCrumbs.visible=false
     }
     if(ms<3400)return
-    slice.rotation.z=0
+    slice.quaternion.copy(a.parkQuaternion)
     this.cutMotion=null
     this.applyRevealShade(a.index, 1)
     knife.position.copy(this.serratedHome);knife.rotation.copy(this.serratedHomeRot)
@@ -310,18 +326,18 @@ module.exports = {
 
   parkAssemblyBag() {
     this.resetRosetteMotion(true)
-    this.bag.quaternion.setFromUnitVectors(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0))
-    this.assemblyBagOffset = new THREE.Box3().setFromObject(this.bag).getCenter(new THREE.Vector3()).sub(this.bag.position)
+    const bounds = new THREE.Box3().setFromObject(this.bag)
+    this.assemblyBagOffset = bounds.getCenter(new THREE.Vector3()).sub(this.bag.position)
+    this.assemblyBagRestY = this.bag.position.y + COUNTER_TOP + .001 - bounds.min.y
     this.positionAssemblyBag()
   },
 
   positionAssemblyBag() {
-    // 只移动工具：随近景和画布变化保持在右上手边，不占蛋糕中心。
-    const center = this.currentTargets().find(target => target.kind === 'disc').ridge.getWorldPosition(new THREE.Vector3())
-    center.y += .1
-    center.project(this.camera)
-    center.set(.55, .35, center.z).unproject(this.camera)
-    this.bag.position.copy(center.sub(this.assemblyBagOffset))
+    // 闲置时平放台面；操作位沿蛋糕右侧纵放，浏览厨房时回到原收纳位。
+    // 不随相机反投影到空中；拿起后仍由 paintCream 的真实落笔点控制。
+    const browsing = this.data.viewMode || this.data.decorPanelOpen
+    this.bag.rotation.set(0, browsing ? this.bagHomeRot.y : Math.PI / 2, 0)
+    this.bag.position.set(browsing ? this.bagHome.x : .21, this.assemblyBagRestY, browsing ? this.bagHome.z : .16)
     this.bag.visible = true
   },
 
@@ -345,11 +361,11 @@ module.exports = {
     if (this.data.reworking || this.data.layerBusy || this.sliceAnims.length) return
     const result = this.assemblyHit(t)
     if (!result) return
-    const {hit,target} = result
+    const { hit, target } = result
     const phase = this.data.phase
     if (FRUIT_PHASES.indexOf(phase) >= 0) return this.placeFruit(hit, target)
-    if (PIPE_PHASES.indexOf(phase) >= 0) return this.paintCream(hit, target, 'pipe')
-    return this.paintCream(hit, target, 'spread')
+    const mode = PIPE_PHASES.indexOf(phase) >= 0 ? 'pipe' : 'spread'
+    return this.paintCream(hit, target, mode)
   },
 
   paintCream(hit, target, mode) {
@@ -364,9 +380,11 @@ module.exports = {
       const wrong = this.data.order && color.key !== this.data.order.cream
       this.setData({appliedCream: color.key, materialNote: wrong ? '这层用了'+color.name+'，订单需要'+this.data.order.creamName+'。请刮净重挤。' : '本层已挤入'+color.name})
     }
+
+    // 每笔先更新蒙版，侧壁跨接缝时在另一端补画。
     const isSide = target.kind === 'side'
-    const maskR = this.asmMasks[target.maskR]
-    const maskS = this.asmMasks[target.maskS]
+    const ridgeMask = this.asmMasks[target.maskR]
+    const smoothMask = this.asmMasks[target.maskS]
 
     const paint = (mask, color) => {
       const x = hit.uv.x * mask.w
@@ -388,11 +406,11 @@ module.exports = {
     }
 
     if (mode === 'pipe') {
-      paint(maskR, '#ffffff')
+      paint(ridgeMask, '#ffffff')
     } else {
       // 抹平：条纹擦掉、光滑补上，同一笔同时更新两张蒙版
-      paint(maskR, '#000000')
-      paint(maskS, '#ffffff')
+      paint(ridgeMask, '#000000')
+      paint(smoothMask, '#ffffff')
     }
 
     // 工具姿态：裱花袋嘴指向涂抹点；抹刀顶面平贴、侧面直立
@@ -432,33 +450,40 @@ module.exports = {
       }
     }
 
-    // 覆盖率统计
+    // 标记本笔命中的格子，再按区域统计覆盖率。
     if (isSide) {
-      const sector = Math.floor(hit.uv.x * SIDE_SECTORS)
-      const band = Math.floor(hit.uv.y * SIDE_BANDS)
+      const sector = Math.floor(hit.uv.x * SIDE_SECTORS) % SIDE_SECTORS
+      const band = Math.min(SIDE_BANDS - 1, Math.floor(hit.uv.y * SIDE_BANDS))
       this.covered['s' + sector + '_' + band] = true
     } else {
       const dx = hit.uv.x - 0.5
       const dy = hit.uv.y - 0.5
-      const ring = Math.sqrt(dx * dx + dy * dy) < 0.25 ? 0 : 1
+      const ring = Math.sqrt(dx * dx + dy * dy) < 0.354 ? 0 : 1
       const sector = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2)) * DISC_SECTORS) % DISC_SECTORS
       this.covered['d' + ring + '_' + sector] = true
     }
 
-    const total = this.data.phase.indexOf('coat') === 0
-      ? SIDE_SECTORS * SIDE_BANDS + DISC_SECTORS * 2
-      : DISC_SECTORS * 2
-    const p = Math.min(100, Math.round((Object.keys(this.covered).length / total) * 100))
+    const cells = Object.keys(this.covered)
+    const discCoverage = cells.filter(key => key[0] === 'd').length / (DISC_SECTORS * 2)
+    const sideCoverage = cells.filter(key => key[0] === 's').length / (SIDE_SECTORS * SIDE_BANDS)
+    // 外层按可见面积分配权重；两层夹心仍只统计顶面。
+    const coverage = this.data.phase.indexOf('coat') === 0
+      ? discCoverage * .45 + sideCoverage * .55
+      : discCoverage
+
+    // 进度发生变化才刷新，达到 80% 后不再等待刷新间隔。
+    const progress = Math.min(100, Math.round(coverage * 100))
     const now = Date.now()
-    if (p !== this.data.spreadProgress && (p >= 80 || now - (this._lastSpreadUi || 0) > 100)) {
+    if (progress !== this.data.spreadProgress && (progress >= 80 || now - (this._lastSpreadUi || 0) > 100)) {
       this._lastSpreadUi = now
-      this.setData({ spreadProgress: p })
+      this.setData({ spreadProgress: progress })
     }
   },
 
   advanceCreamStroke(now) {
     const stroke = this.creamStroke
     if (!stroke) return
+    if (this.data.viewMode || this.data.decorPanelOpen) return this.parkAssemblyBag()
     const active = this.gesture && this.gesture.kind === 'paint' && !this.data.viewMode
     if (!active && !stroke.release && now - stroke.lastPaint > 120) stroke.release = now
     const release = stroke.release ? Math.min(1, (now - stroke.release) / 180) : 0

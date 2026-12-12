@@ -94,13 +94,14 @@ function placedDecorations(group) {
 // 目标落点脚下是否有奶油花。压花装饰按花位占位，不再只按顶面投影距离判断。
 function rosetteUnderSpot(group, local, radius) {
   let best = null
-  let bestGap = Infinity
+  let bestDistance = Infinity
   for (const item of group?.children || []) {
     if (!item.userData.isRosette) continue
-    const gap = Math.hypot(item.position.x - local.x, item.position.z - local.z) - radius
-    if (gap < ROSETTE_RADIUS && gap < bestGap) {
+    const distance = Math.hypot(item.position.x - local.x, item.position.z - local.z)
+    // 水平投影相交即可压花，不要求装饰落点正中花心。
+    if (distance < radius + ROSETTE_RADIUS && distance < bestDistance) {
       best = item
-      bestGap = gap
+      bestDistance = distance
     }
   }
   return best
@@ -139,11 +140,11 @@ module.exports = {
     // Keep a narrow lane clear for either lettering style. Freeze its bearing at the first placement.
     if (this.wishBearing == null) this.wishBearing = -this.turntable.rotation.y
     const lane = local.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.wishBearing)
-    const tallDecoration = this.data.phase === 'deco' && (this.data.decoType === 'candle' || getItem(this.data.decoType)?.cat === 'deco')
-    const piping = this.data.phase === 'pipe'
-    const frontClearance = piping ? .032 : tallDecoration ? .115 : .052
-    if (Math.abs(lane.x) < (piping ? .080 : .105) && lane.z > (piping ? -.032 : -.04) && lane.z < frontClearance) return '这里要写字，挪开一点就好'
     const radius = this.spotRadius()
+    // 文字宽 .128、插牌宽 .132；按较大占位加边距，并检查装饰圆盘与保留区相交。
+    const laneDx = Math.max(0, Math.abs(lane.x) - .074)
+    const laneDz = Math.max(0, Math.abs(lane.z) - .0275)
+    if (Math.hypot(laneDx, laneDz) < radius) return '这里要写字，挪开一点就好'
     if (Math.hypot(local.x, local.z) + radius > .157) return 'OUT'
     const supportRosette = this.data.phase === 'deco'
       ? rosetteUnderSpot(this.decoGroup, local, radius)
@@ -159,7 +160,11 @@ module.exports = {
     }
     const crowded = this.decoGroup.children.some(item => {
       // 奶油花本身不挡装饰；坐在其他花位上的装饰也不再按顶面投影抢位。
-      if (this.data.phase === 'deco' && item.userData.isRosette) return false
+      if (this.data.phase === 'deco' && item.userData.isRosette) {
+        if (supportRosette) return false
+        // 已离开花盘的落点不垫高；紧贴其他花的边缘仍提示拥挤。
+        return Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + ROSETTE_RADIUS + .006
+      }
       if (supportRosette && item.userData.isDecoration && item.userData.supportRosette) return false
       return Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + (item.userData.radius || .014)
     })
@@ -175,7 +180,9 @@ module.exports = {
       if (!item.userData.isRosette) continue
       const edge = Math.hypot(item.position.x - local.x, item.position.z - local.z) - radius
       if (edge >= ROSETTE_RADIUS) continue
-      const height = edge <= 0 ? ROSETTE_HEIGHT : ROSETTE_HEIGHT * (1 - edge / ROSETTE_RADIUS)
+      const flowerHeight = edge <= 0 ? ROSETTE_HEIGHT : ROSETTE_HEIGHT * (1 - edge / ROSETTE_RADIUS)
+      // 相邻射线落点高度可能不同，须计入花底的实际高度，避免压花装饰陷进花尖。
+      const height = item.position.y - local.y + flowerHeight
       if (height > lift) lift = height
     }
     return lift > 0 ? lift + .0012 : 0
@@ -184,11 +191,17 @@ module.exports = {
   // R11：按住不动时，手指正下方已被上一朵占住，就以它为圆心一圈圈向外找最近空位。
   // 在屏幕空间取点再射线求交，保证落点一定贴着奶油面；判定仍走 spotBlockReason。
   findNearbySpot(t) {
+    // 用相隔 3 厘米的两个投影点估算屏幕比例。
     const origin = this.decoGroup.getWorldPosition(new THREE.Vector3())
-    const a = origin.clone().project(this.camera)
-    const b = origin.clone().add(new THREE.Vector3(.03, 0, 0)).project(this.camera)
-    const pxPerMeter = Math.hypot((b.x - a.x) * .5 * this.width, (b.y - a.y) * .5 * this.height) / .03
+    const screenOrigin = origin.clone().project(this.camera)
+    const screenOffset = origin.clone().add(new THREE.Vector3(.03, 0, 0)).project(this.camera)
+    const pxPerMeter = Math.hypot(
+      (screenOffset.x - screenOrigin.x) * .5 * this.width,
+      (screenOffset.y - screenOrigin.y) * .5 * this.height
+    ) / .03
     if (!(pxPerMeter > 0)) return null
+
+    // 从内圈向外找，返回第一个可用落点。
     const step = Math.max(16, pxPerMeter * .031) // 一圈半径 ≈ 两朵花的间距
     const maxRadius = pxPerMeter * .12           // 最多找手指周围 12cm
     for (let ring = 1; ring * step <= maxRadius; ring++) {
@@ -213,22 +226,19 @@ module.exports = {
   finishingTouch(t, auto) {
     const hit = this.finishingHit(t)
     if (!hit) return 'miss'
-    let point = hit.point
-    let local = this.decoGroup.worldToLocal(point.clone())
-    let reason = this.spotBlockReason(local)
+    let local = this.decoGroup.worldToLocal(hit.point.clone())
+    const reason = this.spotBlockReason(local)
     if (reason && auto) {
       const spot = this.findNearbySpot(t)
       if (!spot) return 'full'
-      point = spot.point
       local = spot.local
-      reason = ''
-    }
-    if (reason === 'OUT') return 'miss'
-    if (reason) {
+    } else if (reason) {
+      if (reason === 'OUT') return 'miss'
       wx.showToast({ title: reason, icon: 'none' })
       return 'blocked'
     }
 
+    // 落点确定后，挤花和装饰都使用装饰组的局部坐标。
     const phase = this.data.phase
     if (phase === 'pipe') {
       const rosette = createRosette(this.creamColorValue || 0xfff6e8)
@@ -497,8 +507,18 @@ module.exports = {
 
   // 按配比、工艺、抹面和顾客要求分项评分。
   onProduce() {
-    // 只允许写字阶段出品，且每单只结算一次，防止重复触发重复发奖
-    if (this.data.phase !== 'write' || this.data.wishApplying || this.settled || !this.data.order) return
+    const explain = title => {
+      this.setData({ tip: title })
+      wx.showToast({ title, icon: 'none' })
+    }
+    if (this.settled) return explain('本单已评分，请查看结果或再接一单')
+    if (!this.data.order) return explain('没有可评分的订单，请先接单')
+    if (this.data.phase !== 'write') return explain('请先完成制作，进入写字步骤后评分')
+    if (this.data.wishApplying) return explain('祝福正在写入，请稍后再点评分')
+    // 写字面板已出现时，镜头仍可能在换步。必须在入库前拦下，避免结果换步被拒却已发奖。
+    if (this.phaseTransition) return explain('正在切换工序，请稍后再点评分')
+    const wish = (this.data.wish || '').trim()
+    if (wish && wish !== (this.appliedWish || '')) return explain('请先点「写上祝福」，再出品评分')
     const evaluation = evaluateCake({
       order: this.data.order, recipe: this.data.recipe, defoam: this.defoamValue,
       coverage: this.coatCoverage, fruitLayers: this.fruitLayers, creamLayers: this.creamLayers,

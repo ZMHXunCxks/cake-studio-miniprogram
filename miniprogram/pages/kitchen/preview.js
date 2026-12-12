@@ -119,7 +119,7 @@ Page({
   refreshDecor() {
     if (this.decorGroup) applyDecor(THREE, this.decorGroup, this.activeEnv, this.decorTextures, this.kitchenAssets, this.baseArtPositions)
   },
-  // 与厨房 assembly.js 的 fitLayer 同源：把胚片底面顶点下移 0.014 让出夹心厚度，
+  // 与厨房 assembly.js 的 fitLayer 同源：把胚片底面顶点上移 0.014 让出夹心厚度，
   // 并显示该层的接缝圆柱。绝对赋值，可反复调用。
   fitTrialLayer(sliceIndex, filled) {
     const ctx = this.context
@@ -135,6 +135,23 @@ Page({
   configureCake() {
     const ctx = this.context
     const layer = this.data.layer && !this.data.environment
+    // 组装使用切片，整胚仍开启会把奶油和小料全部盖在内部。
+    ctx.sponge.visible = ctx.remainder.visible = false
+    // 与厨房 R27 相同的弧面采样；只初始化一次，不能用锥面代替弧面。
+    if (!this.trialTopReady) {
+      const geometry = new THREE.RingGeometry(0, .157, 64, 8)
+      const position = geometry.attributes.position
+      for (let i = 0; i < position.count; i++) {
+        const radius = Math.hypot(position.getX(i), position.getY(i)) / .157
+        position.setZ(i, .010 * Math.max(0, 1 - radius * radius))
+      }
+      geometry.computeVertexNormals()
+      ;['ridge', 'smooth'].forEach((key, index) => {
+        ctx.outer.top[key].geometry.dispose()
+        ctx.outer.top[key].geometry = index ? geometry.clone() : geometry
+      })
+      this.trialTopReady = true
+    }
     // 试夹心与实机 fill2Fruit 阶段同形态：两层胚 + 两层夹心，最上层胚片尚未盖上，
     // 外层抹面隐藏，材料放在第二层夹心的光滑奶油面上。
     ctx.slices.forEach((slice, index) => { slice.visible = !layer || index < 2 })
@@ -255,7 +272,14 @@ Page({
     if (this.trialGroup.children.some(mesh => Math.hypot(mesh.position.x - x, mesh.position.z - z) < radius + mesh.userData.trialRadius)) return wx.showToast({ title: '这里已有材料，试试旁边', icon: 'none' })
     const model = item.cat === 'deco' ? createDecorationModel(item.key, this.decorTextures?.plaque) : createFruitModel(item.key, this.fruitAtlas, this.data.layer)
     model.userData.trialRadius = radius
-    model.position.set(x, this.surfaceHeight - .0012, z)
+    // 与厨房 placeFruit/finishing 一样取真实表面命中点，弧面中心比边缘高。
+    this.context.cake.updateMatrixWorld(true)
+    const origin = this.context.cake.localToWorld(new THREE.Vector3(x, .3, z))
+    const ray = new THREE.Raycaster(origin, new THREE.Vector3(0, -1, 0))
+    const hit = ray.intersectObject(this.surface)[0]
+    if (!hit) { disposeScene(model); return }
+    const height = this.context.cake.worldToLocal(hit.point).y
+    model.position.set(x, height - .0012, z)
     this.trialGroup.add(model)
     this._sampleOnly = sample
     this.setData({ count: this.trialGroup.children.length })
@@ -392,10 +416,7 @@ Page({
       // 挪位置模式：单指拖动是移动画，不转视角；边缘转向由 advanceTrialArtDrag 负责
       this.artDragLast = point
       if (this.dragged) this.previewTrialArtAt(point)
-      this.touchLast = point
-      return
-    }
-    if (this.dragged) {
+    } else if (this.dragged) {
       this.yaw -= (point.x - this.touchLast.x) * .008
       if (this.data.environment) this.yaw = THREE.MathUtils.clamp(this.yaw, -.85, .85)
       this.elevation = THREE.MathUtils.clamp(this.elevation + (point.y - this.touchLast.y) * .005, this.data.environment ? -.32 : .28, this.data.environment ? .6 : 1.48)
@@ -416,14 +437,18 @@ Page({
       if (e.type === 'touchcancel') this.cancelTrialArtDrag()
       else if (!this.dragged) this.commitTrialArt()
       // 拖动中松手：保持挪位置模式，方便继续拖或用放大/缩小找位置
-      this.touchStart = this.touchLast = null
-      return
-    }
-    if (!this.data.environment && !this.dragged && e.type !== 'touchcancel') {
+    } else if (!this.data.environment && !this.dragged && e.type !== 'touchcancel') {
       this.scene.updateMatrixWorld(true)
-      this.raycaster.setFromCamera(new THREE.Vector2(this.touchLast.x / this.width * 2 - 1, 1 - this.touchLast.y / this.height * 2), this.camera)
+      // 画布坐标转为射线坐标，命中后用蛋糕局部坐标试摆。
+      this.raycaster.setFromCamera(new THREE.Vector2(
+        this.touchLast.x / this.width * 2 - 1,
+        1 - this.touchLast.y / this.height * 2
+      ), this.camera)
       const hit = this.raycaster.intersectObject(this.surface)[0]
-      if (hit) { const p = this.context.cake.worldToLocal(hit.point.clone()); this.placeAt(p.x, p.z) }
+      if (hit) {
+        const local = this.context.cake.worldToLocal(hit.point.clone())
+        this.placeAt(local.x, local.z)
+      }
     }
     this.touchStart = this.touchLast = null
   },

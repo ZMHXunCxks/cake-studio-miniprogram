@@ -295,6 +295,86 @@ function softChunk(type) {
   return model
 }
 
+// 六种新增夹心各用独立几何；成撮的细料用实例网格，避免每粒增加绘制调用。
+function recipeIngredient(type) {
+  const group = new THREE.Group()
+  group.name = 'r25-' + type
+  const transform = new THREE.Object3D()
+  const scatter = (geometry, color, count, place, roughness = .65) => {
+    const mesh = new THREE.InstancedMesh(geometry, fruitMaterial(color, roughness), count)
+    for (let i=0;i<count;i++) {
+      transform.position.set(0,0,0);transform.rotation.set(0,0,0);transform.scale.set(1,1,1)
+      place(transform,i);transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix)
+    }
+    group.add(mesh)
+    return mesh
+  }
+  if (type === 'oreo') {
+    const crumb = new THREE.IcosahedronGeometry(1,0)
+    const place = (o,i,layer) => {
+      const j=Math.floor(i/2),a=j*2.4,r=.007*Math.sqrt(j/5)
+      o.position.set(Math.cos(a)*r,.0015+(i%2)*.0035,Math.sin(a)*r)
+      o.rotation.y=j*1.3;o.scale.set(.0045,.0015,.0035)
+      if(layer){o.position.y=.0032;o.scale.y=.0007}
+    }
+    scatter(crumb,0x241c1a,10,(o,i)=>place(o,i,false),.88)
+    scatter(crumb,0xfff3df,5,(o,i)=>place(o,i*2,true),.72)
+  } else if (type === 'marshmallow') {
+    const profile=[[0,0],[.0032,0],[.004,.0008],[.004,.008],[.0032,.0088],[0,.0088]]
+      .map(p=>new THREE.Vector2(...p))
+    const shape=new THREE.LatheGeometry(profile,20)
+    for (const [color,offset] of [[0xfff5e4,0],[0xf3c1ce,1]]) scatter(shape,color,2,(o,i)=>{
+      const a=(i*2+offset)*Math.PI/2;o.position.set(Math.cos(a)*.006,0,Math.sin(a)*.006)
+      o.rotation.set(.10*(i?1:-1),a,.12*(offset?1:-1))
+    },.88)
+  } else if (type === 'coconut') {
+    scatter(new THREE.BoxGeometry(.00075,.00055,.0045),0xf4e5c6,55,(o,i)=>{
+      const a=i*2.39996,r=.010*Math.sqrt(i/55)
+      o.position.set(Math.cos(a)*r,.0007+(i%4)*.0006,Math.sin(a)*r)
+      o.rotation.set((i%3)*.17,i*1.7,(i%5)*.08);o.scale.z=.65+(i%4)*.2
+    },.92)
+  } else if (type === 'matcha') {
+    const shape=new THREE.ConeGeometry(.011,.0045,40,6),pos=shape.attributes.position,colors=[]
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),a=Math.atan2(z,x)
+      const noise=1+.045*Math.sin(a*7+y*2200)+.025*Math.cos(a*11)
+      pos.setXYZ(i,x*noise,y,z*noise*.93)
+      const tint=new THREE.Color(0x728b3d).multiplyScalar(.88+.12*Math.sin(x*8300+z*5600));colors.push(tint.r,tint.g,tint.b)
+    }
+    shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));shape.computeVertexNormals()
+    const powder=fruitMaterial(0xffffff,1);powder.vertexColors=true;powder.bumpScale=.0002
+    const mound=new THREE.Mesh(shape,powder);mound.position.y=.00225;group.add(mound)
+    scatter(new THREE.IcosahedronGeometry(.00018,0),0x7e9548,180,(o,i)=>{
+      const a=i*2.39996,r=.0105*Math.sqrt(((i*73)%181)/181)
+      o.position.set(Math.cos(a)*r,.0002+.0045*(1-r/.011),Math.sin(a)*r*.93)
+      o.rotation.set(i*.3,i*.7,i*.9)
+    },1)
+  } else if (type === 'cranberry') {
+    const shape=new THREE.SphereGeometry(1,20,14),a=shape.attributes.position
+    for(let i=0;i<a.count;i++){
+      const x=a.getX(i),y=a.getY(i),z=a.getZ(i),angle=Math.atan2(z,x)
+      const wrinkle=1+.10*Math.sin(angle*9+y*13)+.045*Math.cos(y*22-angle*3)
+      a.setXYZ(i,x*wrinkle,y*(1-.1*Math.sin(angle*5)),z*wrinkle)
+    }
+    shape.computeVertexNormals()
+    scatter(shape,0x64202f,5,(o,i)=>{
+      const a=i*2.4,r=.0065*Math.sqrt(i/5)
+      o.position.set(Math.cos(a)*r,.0021,Math.sin(a)*r);o.scale.set(.0038,.0018,.0025);o.rotation.y=i*1.4
+    },.58)
+  } else if (type === 'cheese') {
+    const shape=new THREE.Shape(),h=.0045,r=.0015
+    shape.moveTo(-h+r,-h);shape.lineTo(h-r,-h);shape.quadraticCurveTo(h,-h,h,-h+r)
+    shape.lineTo(h,h-r);shape.quadraticCurveTo(h,h,h-r,h);shape.lineTo(-h+r,h)
+    shape.quadraticCurveTo(-h,h,-h,h-r);shape.lineTo(-h,-h+r);shape.quadraticCurveTo(-h,-h,-h+r,-h)
+    const cube=new THREE.ExtrudeGeometry(shape,{depth:.006,steps:1,bevelEnabled:true,bevelSize:.0007,bevelThickness:.0007,bevelSegments:3})
+    cube.rotateX(-Math.PI/2)
+    scatter(cube,0xffdf93,3,(o,i)=>{
+      const a=i*Math.PI*2/3;o.position.set(Math.cos(a)*.0055,.0007,Math.sin(a)*.0055);o.rotation.y=a+.3
+    },.32)
+  }
+  return group
+}
+
 function createFruitModel(type, atlas, filling = false) {
   const group = new THREE.Group()
   let model
@@ -317,6 +397,8 @@ function createFruitModel(type, atlas, filling = false) {
   } else if (type === 'cookie') {
     model = createCookieCrumbs(atlas)
     group.userData.crumbCount = crumbCount
+  } else if (['oreo', 'marshmallow', 'coconut', 'matcha', 'cranberry', 'cheese'].includes(type)) {
+    model = recipeIngredient(type)
   } else {
     return group
   }
@@ -328,6 +410,8 @@ function createFruitModel(type, atlas, filling = false) {
     model.scale.multiplyScalar(scale)
     model.position.multiplyScalar(scale)
   }
+  // 新的细料不能沿用水果块下沉 1.2mm 的视觉补偿，否则椰丝会埋进奶油。
+  if (['oreo', 'marshmallow', 'coconut', 'matcha', 'cranberry', 'cheese'].includes(type)) model.position.y += .0012
   group.add(model)
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(filling ? .008 : .012, 20),
     new THREE.MeshBasicMaterial({ color: 0x65503d, transparent: true, opacity: .1, depthWrite: false }))

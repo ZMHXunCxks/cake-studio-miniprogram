@@ -666,7 +666,7 @@ function buildKitchen(THREE) {
   // 都挂在对应切片下，切片移动时一起移动
   const makeFilling = (slice) => {
     const ridge = new THREE.Mesh(
-      new THREE.CircleGeometry(0.152, 48),
+      new THREE.CircleGeometry(0.144, 48),
       new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.7, transparent: true, alphaTest: 0.35 })
     )
     ridge.rotation.x = -Math.PI / 2
@@ -675,7 +675,7 @@ function buildKitchen(THREE) {
     slice.add(ridge)
 
     const smooth = new THREE.Mesh(
-      new THREE.CircleGeometry(0.152, 48),
+      new THREE.CircleGeometry(0.144, 48),
       new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.5, transparent: true, alphaTest: 0.35 })
     )
     smooth.rotation.x = -Math.PI / 2
@@ -687,7 +687,7 @@ function buildKitchen(THREE) {
     fruits.position.y = SLICE_H / 2 + 0.006
     slice.add(fruits)
 
-    const seam = new THREE.Mesh(new THREE.CylinderGeometry(.147,.149,.013,48),smooth.material)
+    const seam = new THREE.Mesh(new THREE.CylinderGeometry(.142,.144,.013,48),smooth.material)
     seam.position.y = SLICE_H/2+.007
     seam.visible = false
     slice.add(seam)
@@ -699,7 +699,7 @@ function buildKitchen(THREE) {
   const makeOuter = (isSide) => {
     const geo = isSide
       ? new THREE.CylinderGeometry(0.157, 0.157, 0.142, 64, 1, true)
-      : new THREE.CircleGeometry(0.157, 48)
+      : new THREE.CircleGeometry(0.157, 64)
     if (!isSide) {
       const position = geo.attributes.position
       for (let i = 0; i < position.count; i++) {
@@ -718,8 +718,8 @@ function buildKitchen(THREE) {
     if (!isSide) {
       ridge.rotation.x = -Math.PI / 2
       smooth.rotation.x = -Math.PI / 2
-      ridge.position.y = 0.142
-      smooth.position.y = 0.143
+      ridge.position.y = 0.141
+      smooth.position.y = 0.142
     } else {
       ridge.position.y = 0.071
       smooth.position.y = 0.071
