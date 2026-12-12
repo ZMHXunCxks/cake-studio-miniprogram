@@ -146,3 +146,10 @@
 .preview-page .preview-tools>view:active,.preview-page .back-button:active{
   transform:scale(.97);filter:brightness(.91)
 }
+
+/* 四墙切换，触控高度与画布上缘拖放区保持一致。 */
+.wall-tabs{display:flex;flex:none;align-items:center;box-sizing:border-box;width:100%;height:44px;padding:0 8px;gap:8px;background:var(--cream)}
+.wall-tabs .wall-target{display:flex;align-items:center;justify-content:center;flex:1 1 0;height:44px;color:#634129;font-size:var(--body);line-height:20px;font-weight:600;border-radius:10px;background:#f5e6cf;transition:transform 160ms ease,opacity 160ms ease}
+.wall-tabs .picked{color:#fffdf8;background:#914318;box-shadow:0 2px 4px rgba(85,43,15,.18)}
+.wall-tabs .pressed{transform:scale(.96);opacity:.94}
+.wall-tabs .muted{background:#f1ede6;color:#6d6259;box-shadow:none;pointer-events:none}

@@ -140,6 +140,13 @@ function applyDecor(THREE, group, envOn, textures = {}, assets, positions = {}) 
   group.add(breadCabinet)
   const dessertCabinet = createDessertCabinet(THREE, textures.dessertCabinet, breadCabinet)
   if (dessertCabinet) group.add(dessertCabinet)
+  // 柜体和货品仅在重建陈设时定位。画框仍按触摸事件自由移动。
+  for (const cabinet of [breadCabinet, dessertCabinet]) {
+    if (cabinet) cabinet.traverse(node => {
+      if (node.matrixAutoUpdate) node.updateMatrix()
+      node.matrixAutoUpdate = false
+    })
+  }
   for (const key of Object.keys(ART_LAYOUT)) {
     if (envOn[key]) group.add(artFrame(THREE, key, textures[key], assets, positions))
   }

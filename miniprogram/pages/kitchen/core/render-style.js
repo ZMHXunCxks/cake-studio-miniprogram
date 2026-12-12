@@ -52,11 +52,32 @@ function contactShadows(ctx) {
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));geometry.setAttribute('color',new T.BufferAttribute(colors,4));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices)
   const mesh=new T.Mesh(geometry,material);mesh.name='batched-contact-shadows';mesh.frustumCulled=false;mesh.renderOrder=1;ctx.scene.add(mesh)
   const point=new T.Vector3(),corners=[[-1,-1],[1,-1],[1,1],[-1,1]]
+  // 仅静态建筑使用紧包围盒。大平面原有包围球会跨过相机，导致背后的墙板也提交绘制。
+  const fixed=[],frustum=new T.Frustum(),vp=new T.Matrix4(),last=new T.Matrix4()
+  ctx.scene.updateMatrixWorld(true)
+  ctx.scene.traverse(o=>{
+    if(!o.isMesh || o.isInstancedMesh || !/^(shelves|door|window|floor|ceiling.*|back-wall-shelf.*|drawer_face|counter-front-roundover|side_stretcher|sun-on-floor|sun-on-counter)$/.test(o.name))return
+    o.updateMatrix()
+    o.matrixAutoUpdate=false
+    fixed.push([o,new T.Box3().setFromObject(o),o.layers.mask])
+  })
+  // 根场景固定，动态节点仍由 three.js 更新自己的变换。
+  ctx.scene.matrixAutoUpdate=false
   let fridgeShadow
-  function update() {
-    if(fridgeShadow)fridgeShadow.visible=!!ctx.scene.getObjectByName('cabinet')
+  ctx.scene.onBeforeRender=function(renderer,scene,camera){
+    if(camera){
+      vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+      if(!last.equals(vp)){
+        last.copy(vp);frustum.setFromProjectionMatrix(vp)
+        for(const [o,box,mask] of fixed)o.layers.mask=frustum.intersectsBox(box)?mask:0
+      }
+    }
+  }
+  function update(){
+    let dirty=false
     specs.forEach(([node,rx,rz,receiver],i)=>{
-      node.getWorldPosition(point)
+      if (node.parent === ctx.scene) point.copy(node.position)
+      else node.getWorldPosition(point)
       let visible=true;for(let p=node;p;p=p.parent)if(!p.visible)visible=false
       let y=.903,alt=point.y-.9
       if(receiver==='scale'){y=.9324;alt=point.y-.932}
@@ -65,17 +86,24 @@ function contactShadows(ctx) {
       if(receiver==='counter'&&node===ctx.turntable&&!ctx.cake.visible)visible=false
       if(Math.abs(point.x)>1.19||point.z>.59)visible=false
       const opacity=visible?.48*Math.max(0,1-Math.max(0,alt)*2):0
+      const k=i*12
+      if(positions[k]===Math.fround(point.x-rx)&&positions[k+1]===Math.fround(y)&&positions[k+2]===Math.fround(point.z-rz)&&colors[i*16+3]===Math.fround(opacity))return
+      dirty=true
       for(let j=0;j<4;j++){
-        positions.set([point.x+corners[j][0]*rx,y,point.z+corners[j][1]*rz],i*12+j*3)
-        colors.set([1,1,1,opacity],i*16+j*4)
+        const n=k+j*3,c=i*16+j*4
+        positions[n]=point.x+corners[j][0]*rx;positions[n+1]=y;positions[n+2]=point.z+corners[j][1]*rz
+        colors[c]=colors[c+1]=colors[c+2]=1;colors[c+3]=opacity
       }
     })
+    if(!dirty)return
     geometry.attributes.position.needsUpdate=true;geometry.attributes.color.needsUpdate=true
   }
   // A single broad stationary floor contact under the table.
   const floor=new T.Mesh(new T.PlaneGeometry(2.52,1.36),material.clone())
   floor.material.vertexColors=false;floor.material.opacity=.25;floor.name='table-floor-contact';floor.rotation.x=-Math.PI/2;floor.position.set(0,.004,-0.08);ctx.scene.add(floor)
   fridgeShadow=new T.Mesh(new T.PlaneGeometry(.70,.64),floor.material);fridgeShadow.name='fridge-floor-contact';fridgeShadow.rotation.x=-Math.PI/2;fridgeShadow.position.set(2.335,.004,-1.243);ctx.scene.add(fridgeShadow)
-  return {update}
+  // 仅装饰发生变化时同步，避免每帧递归搜索整个场景。
+  fridgeShadow.visible=false
+  return {update, setCabinet(on){fridgeShadow.visible=on}}
 }
 module.exports={configureRenderer,lightKitchen,contactShadows}

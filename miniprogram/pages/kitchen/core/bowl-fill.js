@@ -23,7 +23,13 @@ function createBowlFill(THREE, profile, level, color, roughness = .5, whipped = 
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(rings.length * (segments + 1) * 3), 3))
   geometry.setIndex(indices)
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness }))
-  mesh.userData.fill = { profile, level, rings, segments, whipped }
+  const angles=Array.from({length:segments+1},(_,j)=>j/segments*Math.PI*2)
+  const sin=angles.map(Math.sin),cos=angles.map(Math.cos)
+  for(const ring of rings)if(whipped&&!ring.side){
+    const t=ring.t
+    ring.ridge=angles.map(a=>Math.sin(t*Math.PI)*(.001+.007*((1+Math.cos(27*t+3*a+1.1*Math.sin(a-t*4)))*.5)**2))
+  }
+  mesh.userData.fill = { profile, level, rings, segments, whipped, angles, sin, cos }
   updateBowlFill(mesh, level, 0, 0)
   return mesh
 }
@@ -47,17 +53,11 @@ function updateBowlFill(mesh, level, angle = 0, strength = 0) {
     const height = ring.side ? .008 + (level - .008) * ring.t : level
     const radius = ring.side ? Math.max(0, radiusAt(data.profile, height) - .001) : outer * ring.t
     for (let j = 0; j <= data.segments; j++) {
-      const theta = j / data.segments * Math.PI * 2
+      const theta = data.angles[j]
       const wave = ring.side ? 0 : Math.sin(theta * 3 - angle * 2 + ring.t * 8) * .0022 * strength * ring.t * (1 - ring.t)
       // Curved whisk tracks remain in the foam after the whisk is lifted.
-      let ridge = 0
-      if (stiffness && !ring.side) {
-        const t = ring.t
-        const path = 27 * t + 3 * theta + 1.1 * Math.sin(theta - t * 4)
-        const crest = (1 + Math.cos(path)) * .5
-        ridge = stiffness * Math.sin(t * Math.PI) * (.001 + .007 * crest * crest)
-      }
-      position.setXYZ(index * (data.segments + 1) + j, Math.sin(theta) * radius, height + wave + ridge, Math.cos(theta) * radius)
+      const ridge = ring.ridge ? stiffness*ring.ridge[j] : 0
+      position.setXYZ(index * (data.segments + 1) + j, data.sin[j] * radius, height + wave + ridge, data.cos[j] * radius)
     }
   })
   position.needsUpdate = true

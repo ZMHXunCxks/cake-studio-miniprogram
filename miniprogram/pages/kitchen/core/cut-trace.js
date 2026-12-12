@@ -48,13 +48,12 @@ function edgeRadius(slice, y, halfWidth) {
 }
 
 function cutFrame(page, motion, trace) {
-  const { cake, SLICE_H } = page
+  const { cake } = page
   const surface = motion.index === 2 ? page.sponge : page.remainder
   const center = cake.getWorldPosition(new THREE.Vector3())
   const cutY = cake.worldToLocal(new THREE.Vector3(center.x, motion.cutY, center.z)).y
-  const seamY = SLICE_H * motion.index
-  const sideTop = SLICE_H * (motion.index + 1) - .01
-  const traceY = Math.min(cutY, sideTop)
+  const seamY = motion.seamY ?? cutY
+  const traceY = seamY
   const direction = new THREE.Vector3(1, 0, 0)
     .applyQuaternion(cake.getWorldQuaternion(new THREE.Quaternion()).invert())
   trace.rotation.y = -Math.atan2(direction.z, direction.x)

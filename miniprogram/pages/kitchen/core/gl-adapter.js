@@ -49,40 +49,52 @@ function disposeRenderer(renderer) {
 
 // 优先用 canvas 自带的 RAF（与渲染同步），没有才退回定时器
 function createLoop(canvas, callback) {
-  let stopped = false
-  let timer = null
-  let frame = null
+  const useFrame = canvas && typeof canvas.requestAnimationFrame === 'function'
+  let stopped = false, timer = null, frame = null, last = Date.now()
 
-  const tick = () => {
-    if (stopped) return
-    if (timer !== null) clearTimeout(timer)
-    if (frame !== null && canvas && typeof canvas.cancelAnimationFrame === 'function') {
+  function cancelFrame() {
+    if (frame !== null && typeof canvas.cancelAnimationFrame === 'function') {
       try { canvas.cancelAnimationFrame(frame) } catch (error) {}
     }
-    timer = frame = null
-    callback()
-    schedule()
+    frame = null
   }
 
-  const schedule = () => {
-    if (stopped) return
-    if (canvas && typeof canvas.requestAnimationFrame === 'function') {
-      frame = canvas.requestAnimationFrame(tick)
-      // 开发者工具或恢复前台时 RAF 可能暂时不回调，保底帧防止场景一直黑屏。
-      timer = setTimeout(tick, 120)
-    } else {
-      timer = setTimeout(tick, 16)
+  // 同一代帧请求共用一个回调。恢复前台后，旧请求迟到也不能再开第二条循环。
+  function newFrameHandler() {
+    return function draw() {
+      if (stopped || draw !== onFrame) return
+      frame = null
+      last = Date.now()
+      callback()
+      if (!stopped) frame = canvas.requestAnimationFrame(onFrame)
     }
   }
+  let onFrame = newFrameHandler()
 
-  schedule()
+  // 正常帧只更新时间戳。备用定时器到点后检查，避免每一帧反复取消和创建。
+  function checkFrame() {
+    if (stopped) return
+    const elapsed = Date.now() - last
+    if (useFrame && elapsed >= 0 && elapsed < 36) {
+      timer = setTimeout(checkFrame, 36 - elapsed)
+      return
+    }
+    if (useFrame) {
+      cancelFrame()
+      onFrame = newFrameHandler()
+      onFrame()
+    } else {
+      callback()
+    }
+    if (!stopped) timer = setTimeout(checkFrame, useFrame ? 36 : 16)
+  }
 
+  if (useFrame) frame = canvas.requestAnimationFrame(onFrame)
+  timer = setTimeout(checkFrame, useFrame ? 36 : 16)
   return function stop() {
     stopped = true
-    if (timer) clearTimeout(timer)
-    if (frame !== null && canvas && typeof canvas.cancelAnimationFrame === 'function') {
-      try { canvas.cancelAnimationFrame(frame) } catch (error) {}
-    }
+    if (timer !== null) clearTimeout(timer)
+    cancelFrame()
   }
 }
 

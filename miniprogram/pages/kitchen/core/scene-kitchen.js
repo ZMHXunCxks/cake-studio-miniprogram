@@ -47,7 +47,7 @@ function addCounterFrontRoundover(THREE, scene) {
 
 // P1-2：架上货品原来比参考图小一圈，整体放大约 14%（架板到架顶仍有富余）
 const SHELF_ITEM_LAYOUT = {
-  flour: { x: -1.20, size: [0.285, 0.390, 0.178] },
+  flour: { x: -1.04, size: [0.285, 0.390, 0.178] },
   sugar: { x: -0.75, size: [0.165, 0.300, 0.165] },
   milk: { x: -0.30, size: [0.160, 0.355, 0.160] },
   oil: { x: 0.12, size: [0.125, 0.428, 0.125] },
@@ -586,7 +586,7 @@ function buildKitchen(THREE) {
   ingredients.group.position.set(0, 0, 0)
   scene.add(ingredients.group)
   // 五种原料的底部贴住后墙长架（N7 新增细砂糖，排在面粉与牛奶之间）。
-  ingredients.items.flour.position.set(-1.20, 1.928, -1.36)
+  ingredients.items.flour.position.set(SHELF_ITEM_LAYOUT.flour.x, 1.928, -1.36)
   ingredients.items.sugar.position.set(-0.75, 1.928, -1.36)
   ingredients.items.milk.position.set(-0.30, 1.928, -1.36)
   ingredients.items.oil.position.set(0.12, 1.928, -1.36)

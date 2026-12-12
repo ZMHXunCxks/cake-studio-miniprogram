@@ -40,4 +40,4 @@ page{height:100%;overflow:hidden}.preview-head{flex:none;padding:16rpx 22rpx 12r
 .back-button{box-sizing:border-box;border-radius:var(--control);font-size:var(--body);padding:0;line-height:60rpx;margin-top:var(--inset)}
 .preview-page .preview-toggle.active{background:var(--honey);color:#302d20}
 
-.wall-tabs{order:0;width:100%;display:flex;flex:none;height:44px;background:#2d261f}.wall-tabs .wall-target{height:44px;flex:1;text-align:center;line-height:44px;background:#493726;color:#ffedc6;font-size:13px;border-radius:10px}
+.wall-tabs{order:0}

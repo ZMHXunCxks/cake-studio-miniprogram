@@ -1,6 +1,8 @@
 <view class="preview-page">
   <view class="preview-head"><view class="title">{{environment ? '厨房试摆' : '蛋糕试摆'}}</view><view class="caption">试摆免费，退出后照常做原来那一单。</view></view>
-  <view class="wall-tabs" wx:if="{{environment}}"><view class="wall-target" data-wall="0" bindtap="onWallTab">左墙</view><view class="wall-target" data-wall="1" bindtap="onWallTab">正墙</view><view class="wall-target" data-wall="2" bindtap="onWallTab">右墙</view><view class="wall-target" data-wall="3" bindtap="onWallTab">背墙</view></view>
+  <view class="wall-tabs" wx:if="{{environment}}">
+    <view wx:for="{{['左墙','正墙','右墙','背墙']}}" wx:key="*this" class="wall-target {{(wallIndex || 0) === index + 1 ? 'picked' : ''}} {{!ready ? 'muted' : ''}}" data-wall="{{index}}" bindtap="onWallTab" hover-class="pressed" hover-stay-time="160" aria-role="button" aria-disabled="{{!ready}}">{{item}}</view>
+  </view>
   <view class="preview-viewport"><canvas type="webgl" id="preview-canvas" class="preview-canvas" hidden="{{error || renderPaused}}" style="width:{{canvasWidth}};height:{{canvasHeight}}" bindtouchstart="onTouchStart" catchtouchmove="onTouchMove" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd"></canvas></view>
   <canvas type="2d" id="tex-wall" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-floor" class="tex-canvas"></canvas>

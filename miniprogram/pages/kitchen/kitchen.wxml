@@ -1,5 +1,7 @@
 <view class="stage {{admireMode ? 'admiring' : ''}} phase-{{phase}} {{orderDetailsOpen ? 'reading-order' : ''}}">
-  <view class="wall-tabs" wx:if="{{decorPanelOpen}}"><view class="wall-target" data-wall="0" bindtap="onWallTab">左墙</view><view class="wall-target" data-wall="1" bindtap="onWallTab">正墙</view><view class="wall-target" data-wall="2" bindtap="onWallTab">右墙</view><view class="wall-target" data-wall="3" bindtap="onWallTab">背墙</view></view>
+  <view class="wall-tabs" wx:if="{{decorPanelOpen}}">
+    <view wx:for="{{['左墙','正墙','右墙','背墙']}}" wx:key="*this" class="wall-target {{(wallIndex || 0) === index + 1 ? 'picked' : ''}} {{!ready ? 'muted' : ''}}" data-wall="{{index}}" bindtap="onWallTab" hover-class="pressed" hover-stay-time="160" aria-role="button" aria-disabled="{{!ready}}">{{item}}</view>
+  </view>
   <view class="canvas-viewport"><image wx:if="{{orderDetailsOpen || resultModalOpen}}" class="scene-still" src="{{orderDetailsOpen ? (orderBackdrop || '/images/home-bg.jpg') : (resultBackdrop || '/images/home-bg.jpg')}}" mode="aspectFill"></image><canvas
     type="webgl"
     id="glcanvas"
@@ -125,12 +127,15 @@
       </view>
 
       <!-- R1：读数区始终显示重量（克）。鸡蛋按 50g/枚折算；达标/超差用颜色区分 -->
+      <view class="weigh-meter {{liveScale ? 'drawing' : ''}}">
       <view class="scale-read {{feedbackCls}}">
         {{scaleWeight}}<text class="unit">g</text>
         <text class="target">/ 目标 {{scaleTargetGrams}}g</text>
         <text wx:if="{{scaleIsEgg}}" class="egg-note">（{{currentTarget}} 枚 × 50g）</text>
       </view>
       <view class="fb fb-{{feedbackCls}}">{{feedbackText}}</view>
+        <canvas type="2d" id="weigh-live" class="weigh-live"></canvas>
+      </view>
 
       <view
         wx:if="{{currentUnit === 'g' && !currentConfirmed}}"

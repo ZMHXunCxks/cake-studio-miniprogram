@@ -149,8 +149,13 @@ module.exports = {
       await this.initAssembly()
       if (request !== this._cutRequest || this.workRevision !== revision || this._disposed || !this.data.cutting || this.data.phase !== 'slice') return
       const index = 2-this.data.sliceCount
-      const cutY = this.cake.getWorldPosition(new THREE.Vector3()).y + this.SLICE_H*index
-      this.cutMotion = {start:Date.now(), index, cutY, originLocal:this.slices[index].position.clone()}
+      const slice=this.slices[index]
+      slice.geometry.computeBoundingBox()
+      const bottom=slice.geometry.boundingBox.min.y
+      const seam=slice.localToWorld(new THREE.Vector3(0,bottom,0))
+      // GLB 钢片上下表面离刀组原点 2 和 9 mm，切割平面取中线。
+      const cutY=seam.y, seamY=this.cake.worldToLocal(seam).y
+      this.cutMotion = {start:Date.now(), index, cutY, seamY, depth:-bottom*slice.getWorldScale(new THREE.Vector3()).y, originLocal:slice.position.clone()}
     } catch (err) {
       if (!this._disposed && request === this._cutRequest) this.setData({cutting:false,tip:'工具暂未就绪，请再切一次'})
     }
@@ -185,8 +190,9 @@ module.exports = {
     if(!a)return
     const ms = Math.max(0, now-a.start), knife = this.serrated
     const ease = v => {v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
-    const entry = new THREE.Vector3(-.17,a.cutY,.174)
-    const exit = new THREE.Vector3(.17,a.cutY,.174)
+    const steelY=a.cutY-.0055
+    const entry = new THREE.Vector3(-.17,steelY,.174)
+    const exit = new THREE.Vector3(.17,steelY,.174)
     const slice = this.slices[a.index]
     // R8：切完（2050ms）只保留完整切痕，不换显隐——那时下层截面会提前暴露。
     // 移片开始（2400ms）才切换，并让上层随移开动作逐步露出下层。
@@ -196,6 +202,7 @@ module.exports = {
     }
     if(ms>=2400 && !a.revealed){
       a.revealed=true
+      slice.position.copy(a.originLocal);slice.rotation.z=0
       this.sponge.visible=false
       this.remainder.visible=a.index===2
       slice.visible=true
@@ -222,11 +229,11 @@ module.exports = {
       }
     }else if(ms<2400){
       slice.position.copy(a.originLocal);slice.rotation.z=0
-      const u=ease((ms-2050)/350);knife.position.lerpVectors(exit,new THREE.Vector3(.23,a.cutY,.51),u);knife.rotation.y=0
+      const u=ease((ms-2050)/350);knife.position.lerpVectors(exit,new THREE.Vector3(.23,steelY,.51),u);knife.rotation.y=0
     }else{
       hideCutTrace(this.cutTrace)
       if(!a.from){this.scene.attach(slice);a.from=slice.position.clone();a.parkQuaternion=slice.quaternion.clone()}
-      const park = new THREE.Vector3(a.index===2?.34:-.34,COUNTER_TOP+this.SLICE_H/2+.001,.30)
+      const park = new THREE.Vector3(a.index===2?.34:-.34,COUNTER_TOP+a.depth+.001,.30)
       const u=ease((ms-2400)/800)
       slice.position.lerpVectors(a.from,park,u);slice.position.y+=.034*Math.sin(Math.PI*u)
       // R8：下层截面随上层移开逐步受光。刚露出时压暗（上层还挡着光），
@@ -236,9 +243,9 @@ module.exports = {
       // attach 后欧拉角可能以 X/Z 同时为 π 表达水平朝向，单独清 Z 会把片翻面。
       slice.quaternion.copy(a.parkQuaternion)
       slice.rotateZ(ms<3200?.012*Math.sin(Math.PI*u):.0015*Math.sin((ms-3200)/200*Math.PI*2)*(1-ease((ms-3200)/200)))
-      knife.position.lerpVectors(new THREE.Vector3(.23,a.cutY,.51),this.serratedHome,ease((ms-2400)/550));knife.rotation.y=this.serratedHomeRot.y*ease((ms-2400)/550)
+      knife.position.lerpVectors(new THREE.Vector3(.23,steelY,.51),this.serratedHome,ease((ms-2400)/550));knife.rotation.y=this.serratedHomeRot.y*ease((ms-2400)/550)
       this.spatula.visible=true;this.spatula.rotation.set(0,0,0);this.spatula.scale.set(1.35,1,1.5)
-      this.spatula.position.copy(slice.position).add(new THREE.Vector3(0,-this.SLICE_H/2-.003,.08))
+      this.spatula.position.copy(slice.position).add(new THREE.Vector3(0,-a.depth-.003,.08))
       if(ms>=3200){this.spatula.position.z+=.23*ease((ms-3200)/200);this.spatula.position.y-=.009*ease((ms-3200)/200)}
       if(this.cutCrumbs)this.cutCrumbs.visible=false
     }
@@ -450,32 +457,43 @@ module.exports = {
       }
     }
 
-    // 标记本笔命中的格子，再按区域统计覆盖率。
+    // 每个覆盖格只计一次。重置或换层后按对象身份重建计数。
+    let cell
     if (isSide) {
       const sector = Math.floor(hit.uv.x * SIDE_SECTORS) % SIDE_SECTORS
       const band = Math.min(SIDE_BANDS - 1, Math.floor(hit.uv.y * SIDE_BANDS))
-      this.covered['s' + sector + '_' + band] = true
+      cell = 's' + sector + '_' + band
     } else {
       const dx = hit.uv.x - 0.5
       const dy = hit.uv.y - 0.5
       const ring = Math.sqrt(dx * dx + dy * dy) < 0.354 ? 0 : 1
       const sector = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2)) * DISC_SECTORS) % DISC_SECTORS
-      this.covered['d' + ring + '_' + sector] = true
+      cell = 'd' + ring + '_' + sector
     }
 
-    const cells = Object.keys(this.covered)
-    const discCoverage = cells.filter(key => key[0] === 'd').length / (DISC_SECTORS * 2)
-    const sideCoverage = cells.filter(key => key[0] === 's').length / (SIDE_SECTORS * SIDE_BANDS)
+    let meter = this._coverage
+    if (!meter || meter.cells !== this.covered || meter.phase !== this.data.phase) {
+      meter = this._coverage = { cells: this.covered, phase: this.data.phase, d: 0, s: 0 }
+      for (const k of Object.keys(this.covered)) meter[k[0]]++
+    }
+    if (!this.covered[cell]) {
+      this.covered[cell] = true
+      meter[cell[0]]++
+    }
+    const discCoverage = meter.d / (DISC_SECTORS * 2)
+    const sideCoverage = meter.s / (SIDE_SECTORS * SIDE_BANDS)
     // 外层按可见面积分配权重；两层夹心仍只统计顶面。
     const coverage = this.data.phase.indexOf('coat') === 0
       ? discCoverage * .45 + sideCoverage * .55
       : discCoverage
 
-    // 进度发生变化才刷新，达到 80% 后不再等待刷新间隔。
-    const progress = Math.min(100, Math.round(coverage * 100))
+    // 实际覆盖率立即生效。界面最多每半秒刷新一次，停笔后由渲染循环补齐末值。
+    const progress = meter.progress = Math.min(100, Math.round(coverage * 100))
     const now = Date.now()
-    if (progress !== this.data.spreadProgress && (progress >= 80 || now - (this._lastSpreadUi || 0) > 100)) {
+    meter.pending = progress !== this.data.spreadProgress
+    if (meter.pending && now - (this._lastSpreadUi || 0) >= 500) {
       this._lastSpreadUi = now
+      meter.pending = false
       this.setData({ spreadProgress: progress })
     }
   },
@@ -519,7 +537,10 @@ module.exports = {
 
   onPipeDone() {
     if (PIPE_PHASES.indexOf(this.data.phase) < 0 || this.data.reworking || this.data.layerBusy) return
-    if (this.data.spreadProgress < 80) {
+    const meter = this._coverage
+    const actual = meter && meter.cells === this.covered && meter.phase === this.data.phase
+      ? meter.progress : this.data.spreadProgress
+    if (actual < 80) {
       wx.showToast({ title: '奶油还没挤满，覆盖到 80% 再抹平', icon: 'none' })
       return
     }
@@ -539,12 +560,14 @@ module.exports = {
 
   onSpreadDone() {
     if (SPREAD_PHASES.indexOf(this.data.phase) < 0) return
-    if (this.data.spreadProgress < 85) {
+    const meter = this._coverage
+    const coverage = meter && meter.cells === this.covered && meter.phase === this.data.phase
+      ? meter.progress : this.data.spreadProgress
+    if (coverage < 85) {
       wx.showToast({ title: '还没抹匀，覆盖到 85% 才算抹平', icon: 'none' })
       return
     }
     const phase = this.data.phase
-    const coverage = this.data.spreadProgress
     if (phase === 'coatSpread') {
       // 外层收尾：全部转为光滑奶油
       this.styleCream(CREAM_COLORS.find(c => c.key === this.creamLayers.coat) || CREAM_COLORS[0])
@@ -595,12 +618,31 @@ module.exports = {
     }
   },
 
+  extendJam(group,local) {
+    const fruit=this.jamStroke
+    if(fruit?.parent!==group)return false
+    const mesh=fruit.children[0],path=mesh.userData.path
+    const v=local.clone().sub(fruit.position)
+    v.y-=.0012
+    v.divideScalar(mesh.scale.x)
+    if(path.length<128 && path[path.length-1].distanceTo(v)>.005){
+      path.push(v)
+      require('./core/jam-puddle.js').spread(mesh)
+    }
+    return true
+  },
+
   placeFruit(hit, target) {
     if (!this.data.fillingOptions.some(item => item.key === this.data.fruitType && item.owned !== false)) return
     const index = this.data.phase === 'fill1Fruit' ? 0 : 1
     const group = this.fillings[index].fruits
     const local = group.worldToLocal(hit.point.clone())
     if (Math.sqrt(local.x * local.x + local.z * local.z) > 0.14) return
+    if(this.data.fruitType==='jam'){
+      if(Math.hypot(local.x,local.z)>.129)return
+      local.y=this.fillings[index].smooth.position.y-group.position.y
+      if(this.extendJam(group,local))return
+    }
     // 果酱是摊状、要能叠成一片，间距阈值放宽到 .008；其他材料维持 .023
     const gap = this.data.fruitType === 'jam' ? .008 : .023
     if (group.children.some(child => Math.hypot(child.position.x-local.x,child.position.z-local.z)<gap)) return
@@ -612,7 +654,8 @@ module.exports = {
     }
     fruit.position.set(local.x, local.y - .0012, local.z)
     group.add(fruit)
-    this.dropFruit(fruit)
+    if(this.data.fruitType==='jam'){fruit.userData.restY=fruit.position.y;this.jamStroke=fruit}
+    else this.dropFruit(fruit)
     this.fruitCount = (this.fruitCount || 0) + 1
     // 记录每层用了什么水果，出品评分时核对订单要求
     this.fruitLayers = this.fruitLayers || [{}, {}]
@@ -744,11 +787,14 @@ module.exports = {
   fitLayer(sliceIndex, filled) {
     const slice = this.slices[sliceIndex]
     const pos = slice.geometry.attributes.position
+    // 恢复原始倒角，避免反复盖层将全部底面点永久压成同一高度。
+    const g=slice.geometry
+    const original=g.userData.originalY || (g.userData.originalY=Float32Array.from({length:pos.count},(_,i)=>pos.getY(i)))
     // R10：盖层压平时下层底面下沉 FIT_LIFT，原本会吃掉下层的小料约 14mm。
     // 这里把同一层的小料组与接缝一起上抬补偿，保证小料完整露出。
     const FIT_LIFT = .014
     for (let i=0; i<pos.count; i++) {
-      if (pos.getY(i)<0) pos.setY(i,-this.SLICE_H/2+(filled ? FIT_LIFT : 0))
+      if (original[i]<0) pos.setY(i,filled ? -this.SLICE_H/2+FIT_LIFT : original[i])
     }
     pos.needsUpdate = true
     slice.geometry.computeBoundingSphere()

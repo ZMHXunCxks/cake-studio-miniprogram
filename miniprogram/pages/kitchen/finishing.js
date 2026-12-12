@@ -132,6 +132,7 @@ module.exports = {
   spotRadius() {
     if (this.data.phase === 'pipe') return .014
     if (this.data.decoType === 'candle') return .006
+    if (this.data.decoType === 'jam') return .025
     return this.data.phase === 'deco' && getItem(this.data.decoType)?.cat === 'deco' ? .026 : .018
   },
 
@@ -230,6 +231,12 @@ module.exports = {
     const hit = this.finishingHit(t)
     if (!hit) return 'miss'
     let local = this.decoGroup.worldToLocal(hit.point.clone())
+    if(this.data.phase==='deco' && this.data.decoType==='jam' && this.jamStroke){
+      if(Math.hypot(local.x,local.z)>.124)return 'miss'
+      const lane=local.clone().applyAxisAngle(new THREE.Vector3(0,1,0),-this.wishBearing)
+      if(Math.abs(lane.x)<.098 && Math.abs(lane.z)<.051)return 'miss'
+      if(this.extendJam(this.decoGroup,local))return 'placed'
+    }
     const reason = this.spotBlockReason(local)
     if (reason && auto) {
       const spot = this.findNearbySpot(t)
@@ -253,7 +260,7 @@ module.exports = {
       this.pipeQueue.push(rosette)
       // R11：每次点按都立即起一朵，不再等上一朵播完。
       this.startRosette(Date.now())
-      this.setData({ pipeBusy: true })
+      if (!this.data.pipeBusy) this.setData({ pipeBusy: true })
       return 'placed'
     }
 
@@ -277,7 +284,8 @@ module.exports = {
       // 压在奶油花上就垫到花顶，不穿模
       item.position.y = local.y - .0012 + this.rosetteSupport(local, radius)
       this.decoGroup.add(item)
-      if (fillingItems(getApp().globalData.save || {}).some(option => option.key === this.data.decoType)) this.dropFruit(item)
+      if(this.data.decoType==='jam')this.jamStroke=item
+      else if (fillingItems(getApp().globalData.save || {}).some(option => option.key === this.data.decoType)) this.dropFruit(item)
       this.setData({ decoCount: this.data.decoCount + 1 })
       return 'placed'
     }
@@ -288,6 +296,8 @@ module.exports = {
     this.pipeQueue = []
     this.pipeMotion = null
     this.pipeMotions = []
+    this._pendingRosettes = 0
+    this._lastRosetteUi = 0
     this.pipeHold = null
     this.creamStroke = null
     setBagPressure(this.bag, 0)
@@ -325,7 +335,7 @@ module.exports = {
         rosette.visible = true
         rosette.scale.set(1, 1, 1)
         if (!counted) {
-          this.setData({ rosetteCount: this.data.rosetteCount + 1 })
+          this._pendingRosettes = (this._pendingRosettes || 0) + 1
         }
         list.splice(i, 1)
         continue
@@ -341,8 +351,17 @@ module.exports = {
       this.bag.visible = false
       this.bag.scale.set(1, 1, 1)
       setBagPressure(this.bag, 0)
-      this.setData({ pipeBusy: this.pipeQueue.length > 0 })
+      this.setData({
+        pipeBusy: this.pipeQueue.length > 0,
+        rosetteCount: this.data.rosetteCount + (this._pendingRosettes || 0)
+      })
+      this._pendingRosettes = 0
       return
+    }
+    if (this._pendingRosettes && now - (this._lastRosetteUi || 0) >= 500) {
+      this._lastRosetteUi = now
+      this.setData({ rosetteCount: this.data.rosetteCount + this._pendingRosettes })
+      this._pendingRosettes = 0
     }
     this.pipeMotion = latest
     const { point, elapsed, grow } = latest

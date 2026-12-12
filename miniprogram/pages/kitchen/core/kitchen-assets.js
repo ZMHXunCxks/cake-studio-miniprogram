@@ -165,6 +165,7 @@ function createAssetKit(scene) {
     const collar=new THREE.Mesh(new THREE.CylinderGeometry(.009,.007,.015,16),steel)
     collar.position.y=.061
     ctx.whisk.add(collar)
+    const wires=[]
     for(let j=0;j<8;j++){
       const angle=j*Math.PI/8
       const points=[]
@@ -172,8 +173,10 @@ function createAssetKit(scene) {
         const t=i*Math.PI*2/24
         points.push(new THREE.Vector3(.027*Math.sin(t)*Math.cos(angle),.029+.032*Math.cos(t),.027*Math.sin(t)*Math.sin(angle)))
       }
-      ctx.whisk.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),24,.00105,5,false),steel))
+      wires.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),24,.00105,5,false))
     }
+    ctx.whisk.add(new THREE.Mesh(mergeGeometries(wires,false),steel))
+    wires.forEach(g=>g.dispose())
     ctx.whisk.userData.assetModel='whisk'
     // The existing nozzle reference is a Mesh. Replace its geometry without replacing identity.
     const nozzleRoot=this.create('nozzle'),nozzleMesh=nozzleRoot.getObjectByProperty('isMesh',true)

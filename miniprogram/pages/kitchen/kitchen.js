@@ -346,6 +346,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this._disposed) return
     const after = this._afterTransition
     this._afterTransition = null
+    if (!(commit && change && !change.committed) && !after) return
     this.setData({ ...(commit && change && !change.committed ? change.patch : {}) }, () => {
       if (commit && after && !this._disposed) after()
     })
@@ -638,11 +639,18 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   renderFrame() {
     if (!this.webglRenderer) return
-    const layout = [this.data.phase, this.data.ready, this.data.admireMode, this.data.decorPanelOpen, this.data.materialNote,
-      !!this.data.appliedCream, !!this.data.fruitCount, !!this.data.decoCount,
-      this.data.wishMode, this.data.currentConfirmed, this.data.starterBonus, this.data.leveledUp].join('|')
-    if (this.canvasLayout !== layout) {
-      this.canvasLayout = layout
+    // 只在影响布局的字段变化时生成快照，避免逐帧拼接字符串。
+    const d = this.data, prev = this.canvasLayout
+    if (!prev || prev.phase !== d.phase || prev.ready !== d.ready || prev.admireMode !== d.admireMode ||
+        prev.decorPanelOpen !== d.decorPanelOpen || prev.materialNote !== d.materialNote ||
+        prev.cream !== !!d.appliedCream || prev.fruit !== !!d.fruitCount || prev.deco !== !!d.decoCount ||
+        prev.wishMode !== d.wishMode || prev.currentConfirmed !== d.currentConfirmed ||
+        prev.starterBonus !== d.starterBonus || prev.leveledUp !== d.leveledUp) {
+      this.canvasLayout = {
+        phase: d.phase, ready: d.ready, admireMode: d.admireMode, decorPanelOpen: d.decorPanelOpen,
+        materialNote: d.materialNote, cream: !!d.appliedCream, fruit: !!d.fruitCount, deco: !!d.decoCount,
+        wishMode: d.wishMode, currentConfirmed: d.currentConfirmed, starterBonus: d.starterBonus, leveledUp: d.leveledUp
+      }
       clearTimeout(this.resizeTimer)
       this.resizeTimer = setTimeout(() => {
         if (!this._disposed) this.resizeCanvas().catch(error => console.warn('更新画布尺寸失败', error))
@@ -681,15 +689,18 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     // 倒入动画：拿起 → 瓶口对准碗上方 → 倾斜 → 粒子流出；松手放回置物架
+    if (this.flourMotion) this.moveFlour(Date.now())
     // Switching ingredients must keep the previous container's return motion alive.
-    if(this.ingredientHomes) for(const [key,item] of Object.entries(this.ingredients.items)) {
-      if(item===this.pourTarget)continue
+    if(this.ingredientHomes) for(const key in this.ingredients.items) {
+      const item = this.ingredients.items[key]
+      if(item===this.pourTarget || (key==='flour' && this.flourMotion))continue
       const home=this.ingredientHomes[key]
+      if (item.position.equals(home) && item.rotation.z === 0 && (!item.userData.cap || item.userData.cap.visible)) continue
       item.position.lerp(home,.2);item.rotation.z*=.8
       if(item.position.distanceTo(home)<.001){item.position.copy(home);item.rotation.z=0}
       if(item.userData.cap)item.userData.cap.visible=true
     }
-    if (this.pourTarget) {
+    if (this.pourTarget && this.pourKey!=='flour') {
       const pouring = !!this.pourTimer
       const key = this.pourKey
       if (this.pourTarget.userData.cap) this.pourTarget.userData.cap.visible = !pouring
@@ -756,7 +767,15 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.pipeMotion) this.advanceRosette(Date.now())
     else if (this.pipeQueue && this.pipeQueue.length) this.startRosette(Date.now())
 
-    this.contactShadows?.update()
+    const meter = this._coverage
+    if (meter && meter.cells === this.covered && meter.phase === this.data.phase &&
+        meter.pending && Date.now() - this._lastSpreadUi >= 500) {
+      meter.pending = false
+      this._lastSpreadUi = Date.now()
+      this.setData({ spreadProgress: meter.progress })
+    }
+    if (this.pourTimer && this._scale && this._pourClock) this.paintScale(this._pourClock.item, Date.now())
+    this.contactShadows?.update(this.camera)
     this.webglRenderer.render(this.scene, this.camera)
 
     if (!this.data.isDevtools) return
@@ -773,8 +792,34 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         this._lastFps = fps
         this._lastTri = triangles
         // 搅动时统计照常，读数并入下一次进度刷新，避免另开 UI 消息。
-        if (!this.isStirPhase() || now - (this._lastStirAt || 0) >= 500) this.setData({ fps, triangles })
+        const busy = this.pourTimer || this.bakeTimer || this.data.pipeBusy ||
+          now - (this._lastSpreadUi || 0) < 1000 || now - (this._pourEnded || 0) < 1000 ||
+          now - (this._lastStirAt || 0) < 1000
+        if (!busy) this.setData({ fps, triangles })
       }
+    }
+  },
+
+  // 大袋先离架再俯转，袋口按三轴实际缩放定位，回程沿原路线。
+  moveFlour(now) {
+    const m=this.flourMotion, bag=this.ingredients.items.flour, b=this.bowlA.group.position
+    const active=this.pourKey==='flour' && !!this.pourTimer
+    m.t=clamp(m.t+(active?1:-1)*Math.min(50,now-m.last)/520,0,1)
+    m.last=now
+    const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
+    const pull=ease(m.t/.36), turn=ease((m.t-.36)/.64)
+    const home=this.ingredientHomes.flour
+    bag.rotation.z=-2.04*turn
+    const lip=m.lip.copy(MOUTH_LOCAL.flour).multiply(bag.scale).applyQuaternion(bag.quaternion)
+    bag.position.set(home.x,home.y+.014*pull,home.z+.58*pull)
+    bag.position.lerp(m.dst.set(b.x,b.y+.296,b.z).sub(lip),turn)
+    if(this.pourKey==='flour'){
+      this.pourPoints.visible=!!active && m.t>=1
+      if(this.pourPoints.visible)this.updateParticles()
+    }
+    if(!active && !m.t){
+      this.flourMotion=null
+      if(this.pourKey==='flour')this.pourTarget=null
     }
   },
 
@@ -790,21 +835,22 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this._lastParticleTs = now
 
     const isPowder = key === 'flour'
-    const spread = isPowder ? 0.05 : 0.008
+    const spread = isPowder ? .021 : .008
     const pos = this.pourPoints.geometry.attributes.position
 
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i]
       p.t += dt * p.speed
       if (p.t > 1) p.t = 0
-      const t = p.t
+      const t = isPowder ? ((i<65 ? i/65 : (i-65)/25) + now*.00175)%1 : p.t
       // 面粉扩散、抖动明显；液滴收拢成细流
-      const wobble = isPowder ? Math.sin(t * 18 + i) * 0.006 * t : 0
+      const core=isPowder && i<65
+      const wobble = isPowder ? Math.sin(t*18+i)*.004*t : 0
       pos.setXYZ(
         i,
-        mouth.x + (bowl.x - mouth.x) * t + p.ox * spread * t + wobble,
+        mouth.x + (bowl.x - mouth.x) * t + (core ? .001*Math.sin(t*12) : p.ox*spread*t+wobble),
         mouth.y + (bowl.y - mouth.y) * t * t,
-        mouth.z + (bowl.z - mouth.z) * t + p.oz * spread * t
+        mouth.z + (bowl.z - mouth.z) * t + (core ? 0 : p.oz*spread*t)
       )
     }
     pos.needsUpdate = true
@@ -835,8 +881,60 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   onSelectIngredient(e) {
     if (this.data.phase !== 'weigh') return
     this.stopPour()
-    this.setData({ currentKey: e.currentTarget.dataset.key })
-    this.syncWeighPanel(this.currentItem())
+    const key = e.currentTarget.dataset.key
+    this.syncWeighPanel(this.data.recipe.find(r => r.key === key), { currentKey: key })
+  },
+
+  // 显示层仅外推当前 100 ms 内的流量。结算仍只读取定时器写入的 poured。
+  prepareScale(item, clock) {
+    if (typeof wx === 'undefined' || !wx.createSelectorQuery) return
+    wx.createSelectorQuery().in(this).select('#weigh-live').fields({ node: true, size: true }).exec(rows => {
+      if (this._disposed || this._pourClock !== clock) return
+      const rect = rows && rows[0]
+      if (!rect || !rect.node || !rect.width || !rect.height) return
+      const canvas = rect.node, ratio = Math.min(2, this.dpr || 1)
+      canvas.width = Math.round(rect.width * ratio)
+      canvas.height = Math.round(rect.height * ratio)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.scale(ratio, ratio)
+      this._scale = { canvas, ctx, width: rect.width, height: rect.height }
+      this.paintScale(item, Date.now())
+      this.setData({ pouring: true, liveScale: true })
+    })
+  },
+
+  paintScale(item, now, final) {
+    const meter = this._scale
+    if (!meter || !item) return
+    const flowing = item.key !== 'flour' || this.flourMotion?.t === 1
+    const ms = final || !flowing ? 0 : clamp(now - this._pourClock.last, 0, 100)
+    const value = Math.min(item.target * 2, item.poured + item.rate * ms / 1000)
+    const grams = Math.round(value * 10) / 10
+    if (grams === meter.grams && item.key === meter.key) return
+    const { ctx, width, height } = meter
+    const fb = pourFeedback({ unit: 'g', target: item.target, tol: item.tol, poured: value })
+    const color = fb.cls === 'bad' ? '#ffae93' : fb.cls === 'ok' ? '#b8e6ad' : '#edc47c'
+    const size = Math.min(26, height * .49)
+    ctx.clearRect(0, 0, width, height)
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = color
+    ctx.font = 'bold ' + size + 'px sans-serif'
+    ctx.fillText(String(grams), 0, height * .32)
+    const x = ctx.measureText(String(grams)).width
+    ctx.font = 'bold ' + Math.round(size * .63) + 'px sans-serif'
+    ctx.fillStyle = '#f3dfbc'
+    ctx.fillText('g  / 目标 ' + item.target + 'g', x + 3, height * .36)
+    ctx.font = Math.round(size * .55) + 'px sans-serif'
+    ctx.fillStyle = color
+    ctx.fillText(fb.text, 0, height * .8)
+    const left = width * .53, w = width - left - 2
+    ctx.fillStyle = 'rgba(255,230,180,.2)'
+    ctx.fillRect(left, height * .76, w, 3)
+    ctx.fillStyle = color
+    ctx.fillRect(left, height * .76, w * Math.min(1, value / item.target), 3)
+    meter.grams = grams
+    meter.key = item.key
   },
 
   onPourStart() {
@@ -844,22 +942,28 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.data.phase !== 'weigh' || !item || item.confirmed || item.unit === '枚') return
     if (this.pourTimer) return
 
+    if(item.key==='flour' && !this.flourMotion)this.flourMotion={t:0,last:Date.now(),lip:new THREE.Vector3(),dst:new THREE.Vector3()}
     this.pourKey = item.key
     this.pourTarget = this.ingredients.items[item.key]
     this.pourPoints.material.color.set(STREAM_COLORS[item.key] || 0xffffff)
-    this.pourPoints.material.size = item.key === 'flour' ? 0.007 : 0.005
-    this.setData({ pouring: true })
-
-    let last = Date.now()
+    this.pourPoints.material.size = item.key === 'flour' ? .010 : .005
+    const clock = this._pourClock = { last: Date.now(), item }
+    this._scale = null
+    this.prepareScale(item, clock)
+    let shown = clock.last
     this.pourTimer = setInterval(() => {
       const now = Date.now()
-      const dt = (now - last) / 1000
-      last = now
+      const dt = (now - clock.last) / 1000
+      clock.last = now
       const current = this.currentItem()
       if (!current) return this.stopPour()
+      if (item.key==='flour' && this.flourMotion?.t!==1) return
       current.poured = Math.min(current.poured + current.rate * dt, current.target * 2)
       this.updatePourVisual(current)
-      this.syncWeighPanel(current)
+      if (!this._scale && now - shown >= 1000) {
+        this.syncWeighPanel(current, { pouring: true })
+        shown = now
+      }
     }, 100)
   },
 
@@ -872,7 +976,12 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       clearInterval(this.pourTimer)
       this.pourTimer = null
     }
-    if (this.data.pouring) this.setData({ pouring: false })
+    if (!this._pourClock && !this.data.pouring) return
+    const item = this.currentItem()
+    this.paintScale(item, Date.now(), true)
+    this._pourClock = null
+    this._pourEnded = Date.now()
+    this.syncWeighPanel(item, { pouring: false, liveScale: false })
   },
 
   updatePourVisual(item) {
@@ -1357,11 +1466,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       if (speed > DEFOAM_SPEED) {
         this.defoamValue = Math.min(40, (this.defoamValue || 0) + (speed - DEFOAM_SPEED) * 0.05)
         updateBowlFill(this.bowlA.contents.finalBatter, .063 - this.defoamValue * .00025)
-        const now0 = Date.now()
-        if (now0 - (this._lastDefoamUi || 0) > 300) {
-          this._lastDefoamUi = now0
-          this.setData({ defoam: Math.round(this.defoamValue) })
-        }
       }
     }
 
@@ -1379,6 +1483,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (p !== this.data.stirProgress && (p >= 100 || now - (this._lastStirUi || 0) >= 500)) {
       this._lastStirUi = now
       const patch = { stirProgress: p }
+      if (this.data.phase === 'fold') patch.defoam = Math.round(this.defoamValue || 0)
       if (this.data.phase === 'whip') patch.whipStage = whipStageText(p)
       if (this._pendingSugarNote) {
         patch.sugarNote = this._pendingSugarNote
@@ -1488,7 +1593,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const angle = this._stirMotionAngle || 0
     const level = content.userData.fill?.level || .045
     const immersion=this.data.phase==='foldReady' ? .002 : .022
-    this.whisk.position.copy(bowl.group.position).add(new THREE.Vector3(Math.cos(angle) * .035, level - immersion, Math.sin(angle) * .03))
+    const center=bowl.group.position
+    this.whisk.position.set(center.x+Math.cos(angle)*.035,center.y+level-immersion,center.z+Math.sin(angle)*.03)
     this.whisk.rotation.set(Math.sin(angle) * .15, angle * 1.5, Math.cos(angle) * .15)
     if (strength > 0) updateBowlFill(content, level, angle, strength)
   },
@@ -2545,13 +2651,14 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     attachNozzle()
 
     if (['nozzlePlace', 'nozzleScrew', 'slice'].indexOf(phase) >= 0) {
+      for(const i of [1,2])if(this.slices[i].geometry.userData.originalY)this.fitLayer(i,false)
       const count = cp.phase === 'slice' && Number.isInteger(cp.sliceCount) ? Math.max(0,Math.min(1,cp.sliceCount)) : 0
       if(count===1){
         this.sponge.visible = false
         this.remainder.visible = true
         this.slices.forEach(slice => { slice.visible = false })
         this.slices[2].visible = true
-        const slice=this.slices[2];this.scene.attach(slice);slice.position.set(.34,COUNTER_TOP+this.SLICE_H/2+.001,.30)
+        const slice=this.slices[2];this.scene.attach(slice);slice.position.set(.34,COUNTER_TOP+this.SLICE_H*slice.scale.y/2+.001,.30)
       }
       this.setData({
         recipe, phase: 'slice', sliceCount: count, cutting:false, stages: buildStages('slice'),
@@ -2573,7 +2680,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const parkSlice = (i, x) => {
       const s = this.slices[i]
       this.scene.attach(s)
-      s.position.set(x, 0.9 + this.SLICE_H / 2, 0.3)
+      s.position.set(x, COUNTER_TOP + this.SLICE_H*s.scale.y/2+.001, 0.3)
     }
 
     if (['pipe','deco','write'].includes(phase)) {
@@ -2709,6 +2816,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.clearBakeTimers()
     this._ovenGlow = null
     this.stopPour()
+    this.flourMotion=null
     this.pourTarget = null
     if (this.pourPoints) this.pourPoints.visible = false
     Object.keys(this.ingredients.items).forEach((k) => {
@@ -2926,9 +3034,17 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     if (CAKE_PHASE.test(this.data.phase)) {
       const assembly = this.isAssemblyPhase()
+      const jam=(this.data.phase.endsWith('Fruit') && this.data.fruitType==='jam') || (this.data.phase==='deco' && this.data.decoType==='jam')
       const tapOnly = this.data.phase.endsWith('Fruit') || ['pipe','deco'].includes(this.data.phase)
       const hit = !this.data.viewMode && (assembly ? this.assemblyHit(t) : tapOnly && this.finishingHit(t))
       this.gesture = {kind:hit ? (tapOnly ? 'tap' : 'paint') : 'view',start:{x:t.x,y:t.y},phase:this.data.phase}
+      if(jam && hit){
+        this.gesture.kind='jam'
+        this.jamStroke=null
+        if(assembly)this.assemblyTouch(t)
+        else this.finishingTouch(t)
+        return
+      }
       // 袋身在坯面外：拿起袋子后等待进入坯面，不能把整段拖动锁成转视角。
       if (!hit && assembly && this.data.phase.endsWith('Pipe') && !this.data.viewMode &&
           this.bag.visible && this.assemblyBagHit(t)) this.gesture.kind = 'bagDrag'
@@ -2976,7 +3092,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         if (DEBUG_TOUCH) this.noteDebug('move', t, null, '手势阶段与当前阶段不一致，丢弃')
         return
       }
-      if (gesture.kind === 'pipeHold') {
+      if(gesture.kind==='jam'){
+        if(this.isAssemblyPhase())this.assemblyTouch(t)
+        else this.finishingTouch(t)
+      } else if (gesture.kind === 'pipeHold') {
         gesture.last = { x: t.x, y: t.y }
       } else {
         if (gesture.kind === 'decorPlace') {
@@ -3024,6 +3143,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   onTouchEnd(e) {
     const g = this.gesture
+    this.jamStroke=null
     if (DEBUG_TOUCH) this.noteDebug('end', null, null, '松手')
     if (this.creamStroke) this.creamStroke.release = Date.now()
     // R11：松手即停止按住连挤。
@@ -3082,7 +3202,10 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.width === rect.width && this.height === rect.height) return
     this.width = rect.width
     this.height = rect.height
-    this.setData({ canvasWidth: rect.width + 'px', canvasHeight: rect.height + 'px' })
+    this.setData({
+      canvasWidth: rect.width + 'px', canvasHeight: rect.height + 'px',
+      canvasRect: { width: this.width, height: this.height, dpr: this.dpr }
+    })
     this.webglRenderer.setSize(this.width, this.height, false)
     this.camera.aspect = this.width / this.height
     this.camera.updateProjectionMatrix()
@@ -3090,7 +3213,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (!deferFrame) {
       this.frameWork(!!move, move ? Math.max(1, move.duration - (Date.now() - move.start)) : PHASE_CAMERA_MS)
     }
-    this.setData({ canvasRect: { width: this.width, height: this.height, dpr: this.dpr } })
   },
 
   onUnload() {
@@ -3139,7 +3261,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (this.data.decorPanelOpen) return this.onResetView()
     this.onTouchEnd({ type: 'touchcancel' })
     this.decorPreviewKey = null
-    this.setData({ decorPanelOpen: true, decorPlacementKey: '', decorMiddleView: false, viewMode: false, viewPanelOpen: false, viewPreset: '' }, () => {
+    this.setData({ decorPanelOpen: true, wallIndex:0, decorPlacementKey: '', decorMiddleView: false, viewMode: false, viewPanelOpen: false, viewPreset: '' }, () => {
       this.resizeCanvas(true).then(() => this.frameWork(true)).catch(error => console.warn('布置预览画布尺寸失败', error))
     })
   },
@@ -3160,7 +3282,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.onTouchEnd({ type: 'touchcancel' })
     const selecting = this.data.decorPlacementKey !== key
     this.decorPreviewKey = key
-    this.setData({ decorPlacementKey: selecting ? key : '' })
+    const wall=getApp().globalData.save.artPositions?.[key]?.wallId || 'back'
+    this.setData({ decorPlacementKey: selecting ? key : '',wallIndex:selecting?['left','back','right','front'].indexOf(wall)+1:0 })
     this.frameWork(true)
   },
 
@@ -3216,6 +3339,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   onWallTab(e) {
+    if(!this.data.ready)return
     const key=this.data.decorPlacementKey
     if(!key)return wx.showToast({title:'先点挂画的「改位置」',icon:'none'})
     const current=getApp().globalData.save
@@ -3258,7 +3382,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     if (result.error) { this.cancelDecorDrag(); return wx.showToast({ title: result.error, icon: 'none' }) }
     this.decorDragFrame = this.decorDragPoint = null
     app.globalData.save = result.save
-    this.setData({ decorPlacementKey: '' })
+    this.setData({ decorPlacementKey: '',wallIndex:['left','back','right','front'].indexOf(point.wallId)+1 })
     this.refreshDecor()
     this.frameWork(true)
     wx.showToast({ title: '挂画位置已保存', icon: 'none' })
@@ -3289,6 +3413,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const layout = JSON.stringify([active, positions])
     if (this.environmentLayout !== layout) {
       applyDecor(THREE, this.decorGroup, active, this.decorTextures, this.kitchenAssets, positions)
+      this.contactShadows?.setCabinet(!!active.cabinet)
       this.environmentLayout = layout
     }
     this.setData({ environmentOptions }, () => {
@@ -3360,6 +3485,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   dispose() {
     this._disposed = true
+    this._scale = null
     // 任务二/三：动画对象与液柱随页面一起释放
     this._pourAnim = null
     this._meringueAnim = null

@@ -115,7 +115,10 @@ Page({
     this.webglRenderer.render(this.scene, this.camera)
   },
   refreshDecor() {
-    if (this.decorGroup) applyDecor(THREE, this.decorGroup, this.activeEnv, this.decorTextures, this.kitchenAssets, this.baseArtPositions)
+    if (this.decorGroup) {
+      applyDecor(THREE, this.decorGroup, this.activeEnv, this.decorTextures, this.kitchenAssets, this.baseArtPositions)
+      this.context?.contactShadows?.setCabinet(!!this.activeEnv.cabinet)
+    }
   },
   // 与厨房 assembly.js 的 fitLayer 同源：把胚片底面顶点上移 0.014 让出夹心厚度，
   // 并显示该层的接缝圆柱。绝对赋值，可反复调用。
@@ -328,6 +331,10 @@ Page({
     const point=wall ? across(THREE,this,this.data.artMovingKey,wall,this.baseArtPositions,true)
       : slideAlongWall(this,t,this.artDragFrame?.frame,this.trialWallPoint) ||
         escapeOverlap(THREE,this,this.data.artMovingKey,t,this.baseArtPositions,this.artDragFrame)
+    if(point){
+      const wallIndex=['left','back','right','front'].indexOf(point.wallId)+1
+      if(this.data.wallIndex!==wallIndex)this.setData({wallIndex})
+    }
     this.artDragPoint = point
     const frame = this.artDragFrame?.frame
     if (point && frame) {
@@ -355,7 +362,7 @@ Page({
       view:{orbitTarget:this.orbitTarget,wallYaw:this.wallYaw,yaw:this.yaw,elevation:this.elevation}}
     this.artDragPoint = null
     this.artPanAt = null
-    this.setData({ artMoving: true, artMovingKey: key })
+    this.setData({ artMoving: true, artMovingKey: key,wallIndex:['left','back','right','front'].indexOf(this.baseArtPositions[key]?.wallId||'back')+1 })
     return true
   },
   cancelTrialArtDrag() {
@@ -367,7 +374,7 @@ Page({
     }
     this.artDragFrame = this.artDragPoint = null
     this.artPanAt = null
-    this.setData({ artMoving: false, artMovingKey: '' })
+    this.setData({ artMoving: false, artMovingKey: '',wallIndex:0 })
     this.renderPreview()
   },
   // 落点只写本页副本，不调 storage.setArtPosition —— 试摆不写存档。

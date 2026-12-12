@@ -390,6 +390,12 @@ function createFruitModel(type, atlas, filling = false) {
     model = chocolate()
   } else if (type === 'jam') {
     model = createJamPuddle()
+    const scale=filling ? .73 : 1
+    model.scale.setScalar(scale)
+    model.position.y=.0012-scale*.00155
+    group.add(model)
+    Object.assign(group.userData,{type,radius:JAM_RADIUS*scale,minGap:.008})
+    return group
   } else if (type === 'kiwi' || type === 'banana') {
     model = fruitSlice(type)
   } else if (['peach', 'pineapple', 'pudding'].includes(type)) {
