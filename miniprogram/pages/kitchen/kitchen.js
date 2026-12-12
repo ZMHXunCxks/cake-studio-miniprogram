@@ -637,7 +637,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   renderFrame() {
     if (!this.webglRenderer) return
-    const layout = [this.data.phase, this.data.ready, this.data.decorPanelOpen, this.data.materialNote,
+    const layout = [this.data.phase, this.data.ready, this.data.admireMode, this.data.decorPanelOpen, this.data.materialNote,
       !!this.data.appliedCream, !!this.data.fruitCount, !!this.data.decoCount,
       this.data.wishMode, this.data.currentConfirmed, this.data.starterBonus, this.data.leveledUp].join('|')
     if (this.canvasLayout !== layout) {
@@ -666,6 +666,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.advanceStirMotion(Date.now())
     this.advanceOvenGlow(Date.now())
     this.advanceEggFlights(Date.now())
+    if (this.eggCrack) this.advanceEggCrack(Date.now())
     this.advancePourIntoPan(Date.now())
     this.advancePourMeringue(Date.now())
     this.advanceOvenAnim(Date.now())
@@ -927,6 +928,12 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         yawLimit: 1.26,
         minRadius: .47
       }
+    }
+    if (phase === 'separate') {
+      // 分蛋时同时看见两只碗，搅拌时再回到单碗特写。
+      const target = this.bowlA.group.position.clone().lerp(this.bowlB.group.position, .5)
+      target.y += .07
+      return { target, span: .65, phi: .77, pitchLimits: [.37, 1.06], yawLimit: .85, minRadius: .55 }
     }
     if (BOWL_PHASE.test(phase)) {
       const bowl = this.currentBowl().group
@@ -1191,14 +1198,74 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   // ---------- 分蛋 ----------
   onSeparateTap() {
-    if (this.data.phase !== 'separate') return
+    if (this.data.phase !== 'separate' || this.eggCrack || this.phaseTransition) return
     const index = 4 - this.data.eggsLeft
     if (index >= 4) return
+    const egg = this.ingredients.eggMeshes[index]
+    if (this.eggFlights) this.eggFlights = this.eggFlights.filter(f => f.egg !== egg)
+    if (egg.parent !== this.scene) this.scene.attach(egg)
+    egg.scale.set(1, 1.3, 1)
+    if (!this.eggParts) {
+      // 四次共用两片蛋壳和一条蛋清，随场景一起释放。
+      const shell = egg.material.clone()
+      shell.side = THREE.DoubleSide
+      const half = new THREE.Mesh(new THREE.SphereGeometry(.021, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), shell)
+      const stream = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), this.bowlB.contents.whites.material)
+      this.eggParts = [half, half.clone(), stream]
+      for (const part of this.eggParts) { part.visible = false; this.scene.add(part) }
+    }
+    const from = egg.position.clone()
+    const rim = this.bowlB.group.position.clone().add(new THREE.Vector3(-.10, .097, 0))
+    const above = this.bowlB.group.position.clone().add(new THREE.Vector3(0, .165, 0))
+    const home = this.bowlA.contents.yolks.children[index].position.clone()
+    const dest = this.bowlA.group.position.clone().add(home)
+    dest.y = this.bowlA.group.position.y + .043
+    this.eggCrack = { index, egg, from, rim, above, home, dest, start: Date.now() }
+  },
 
-    this.ingredients.eggMeshes[index].visible = false
-    this.bowlB.contents.whites.visible = true
-    this.bowlA.contents.yolks.visible = true
-    this.bowlA.contents.yolks.children[index].visible = true
+  advanceEggCrack(now) {
+    const { index, egg, from, rim, above, dest, start } = this.eggCrack
+    const ms = now - start
+    const step = (a,b) => clamp((ms-a)/(b-a), 0, 1)
+    const lift = step(0, 250), open = step(340, 500), pour = step(430, 710)
+    const transfer = step(660, 900)
+    const [left, right, stream] = this.eggParts
+    egg.position.lerpVectors(from, rim, lift)
+    egg.position.y += Math.sin(Math.PI * lift) * .12
+    egg.rotation.z = Math.PI / 2 * lift
+    if (ms >= 250) egg.position.lerpVectors(rim, above, step(250, 360))
+    egg.visible = ms < 340
+    const yolks = this.bowlA.contents.yolks, yolk = yolks.children[index]
+    const white = this.bowlB.contents.whites
+    for (const sign of [-1, 1]) {
+      const part = sign < 0 ? left : right
+      part.visible = ms >= 340 && ms < 850
+      part.position.copy(above)
+      part.position.x += sign * .023 * open
+      part.position.lerp(dest, transfer)
+      part.position.y += transfer * .095
+      part.rotation.z = -sign * (Math.PI / 2 - open * .48)
+      part.scale.setScalar(1 - step(760, 850))
+      part.scale.y *= 1.3
+    }
+    stream.visible = pour > 0 && pour < 1
+    if (pour > 0) {
+      white.visible = true
+      updateBowlFill(white, .009 + .0045 * (index + pour))
+      const surface = this.bowlB.group.position.y + white.userData.fill.level
+      const top = surface + (above.y - surface) * (1 - step(615, 710))
+      const bottom = top - (top - surface) * step(430, 520)
+      stream.position.set(above.x, (top + bottom) / 2, above.z)
+      stream.scale.set(.006, (top-bottom) / 2, .006)
+    }
+    if (ms >= 360) {
+      yolks.visible = yolk.visible = true
+      yolk.position.lerpVectors(above, dest, transfer).sub(this.bowlA.group.position)
+      yolk.position.y += Math.sin(transfer * Math.PI) * .068
+      yolk.scale.y = .85 - .3 * transfer
+    }
+    if (ms < 900) return
+    this.eggCrack = null
 
     const eggsLeft = this.data.eggsLeft - 1
     const done = eggsLeft === 0
@@ -1350,8 +1417,12 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         mesh.material.opacity = 1 - ease
       }
     }
-    // 面粉、糖、蛋黄在过渡前不出现；进入过渡后随蛋黄糊一起显现
-    for (const key of ['flour', 'sugar', 'yolks']) if (contents[key]) contents[key].visible = false
+    // 保留刚落碗的四枚蛋黄，动手搅拌后渐渐融进蛋糊。
+    for (const key of ['flour', 'sugar']) if (contents[key]) contents[key].visible = false
+    if (contents.yolks) {
+      contents.yolks.visible = p < 20
+      contents.yolks.scale.y = Math.max(.6, 1 - p * .02)
+    }
     const batter = contents.yolkBatter
     if (batter) {
       batter.visible = ease > 0
@@ -1735,7 +1806,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     ;['whites', 'foam', 'peaks'].forEach((k) => { this.bowlB.contents[k].visible = false })
     this.bowlA.contents.yolkBatter.visible = false
     this.bowlA.contents.finalBatter.visible = true
-    if (this.whisk) this.whisk.visible = true
     this.stirAngle = 0
     this._stirMotionAngle = 0
     this._lastStirAt = 0
@@ -1746,6 +1816,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       defoam: 0,
       tip: '在碗里轻轻画圈翻拌，动作太快会消泡'
     })
+    // 本帧的常规搅拌更新早于倾倒收尾，先定位到新碗，避免旧碗上闪现一帧。
+    if (this.whisk) {
+      this.advanceStirMotion(Date.now())
+      this.whisk.visible = true
+    }
   },
 
   ensureBatterStream() {
@@ -2169,20 +2244,26 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     // 这里按当前角度实时解析计算「让最低点恰好贴台面」所需的高度，不再用固定值。
     const homeY = this.cake.position.y
     this.cakeHomeY = homeY
+    // 在蛋糕局部坐标内取模壁、底片和顶冠的实际轮廓。避免转盘角度放大
+    // 世界包围盒，也覆盖低于原点的底片、超出模口的顶冠和消泡后的纵向缩放。
     this.cake.updateMatrixWorld(true)
-    const panBox = new THREE.Box3().setFromObject(this.pan)
-    panBox.applyMatrix4(this.cake.matrixWorld.clone().invert())
-    const panRadius = Math.max(Math.abs(panBox.min.x), Math.abs(panBox.max.x))
-    const panTop = Math.max(panBox.max.y, 0)
-    // 给定旋转角，返回让圆筒轮廓最低点不低于台面所需的抬升量。
-    const liftFor = (angle) => {
-      const s = Math.sin(angle), c = Math.cos(angle)
-      let minY = Infinity
-      for (const x of [-panRadius, panRadius]) for (const y of [0, panTop]) {
-        const wy = x * s + y * c
-        if (wy < minY) minY = wy
+    const inverse = this.cake.matrixWorld.clone().invert()
+    const point = new THREE.Vector3(), profile = new Map()
+    for (const part of [this.pan, this.panBottom, this.sponge]) {
+      if (!part) continue
+      const transform = inverse.clone().multiply(part.matrixWorld)
+      const vertices = part.geometry.attributes.position
+      for (let i = 0; i < vertices.count; i++) {
+        point.fromBufferAttribute(vertices, i).applyMatrix4(transform).multiply(this.cake.scale)
+        const y = Math.round(point.y * 1e6) / 1e6
+        profile.set(y, Math.max(profile.get(y) || 0, Math.abs(point.x)))
       }
-      return Math.max(0, -minY)
+    }
+    const liftFor = angle => {
+      const s = Math.abs(Math.sin(angle)), c = Math.cos(angle)
+      let lift = 0
+      for (const [y, radius] of profile) lift = Math.max(lift, radius * s - y * c)
+      return lift + .0003
     }
     const tick = () => {
       if (this._disposed) { this.coolTimer = null; return }
@@ -2626,6 +2707,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.bowlA.contents.yolks.children.forEach((y) => { y.visible = false })
     // R3：重做本单时把鸡蛋送回蛋托原位，清掉进行中的飞行。
     this.eggFlights = []
+    if (this.eggCrack) {
+      const { index, home } = this.eggCrack
+      this.bowlA.contents.yolks.children[index].position.copy(home)
+      this.eggCrack = null
+    }
+    if (this.eggParts) this.eggParts.forEach(part => { part.visible = false })
+    this.bowlA.contents.yolks.children.forEach(y => { y.scale.y = .55 })
     this.ingredients.eggMeshes.forEach((egg, i) => {
       egg.visible = true
       const tray = this.ingredients.items.eggs
@@ -3105,10 +3193,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   advanceDecorDrag(now) {
     const g = this.gesture
-    if (!this.data.decorMiddleView || g?.kind !== 'decorPlace' || !g.last) { this.decorPanAt = now; return }
+    // 选中挂画的近景和全局视角都允许边缘转向。旋转后用新相机重算墙面落点。
+    if (!this.data.decorPanelOpen || g?.kind !== 'decorPlace' || !g.last) { this.decorPanAt = now; return }
     const dt = Math.min(.05, Math.max(0, (now - (this.decorPanAt || now)) / 1000))
     this.decorPanAt = now
-    const edge = g.last.x < 28 ? -1 : g.last.x > this.width - 28 ? 1 : 0
+    const edge = clamp((g.last.x - this.width + 44) / 32, 0, 1) - clamp((44 - g.last.x) / 32, 0, 1)
     if (edge) { this.dragCamera(edge * .7 * dt / .0045, 0); this.previewDecorAt(g.last) }
   },
 

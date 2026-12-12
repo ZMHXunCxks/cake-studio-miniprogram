@@ -220,7 +220,13 @@ page{height:100%;overflow:hidden}
   flex:1;min-width:0;height:80rpx;border-radius:var(--card);white-space:nowrap;font-size:var(--body);transition:transform .12s
 }
 .admire-next{flex:1.38;height:96rpx;font-size:var(--action)}
-/* R13：欣赏模式下的两个出口，与「再看结果」同排 */
+/* 成品操作放在画布下方。保持原有两栏总高度，分配 44px 触控区。 */
+.admiring .admire-bar{order:6;flex:none;gap:var(--gap);padding:0 8px;box-shadow:0 -1px 0 rgba(255,229,183,.18)}
+.admiring .admire-home,.admiring .admire-reopen{min-height:44px}
+.admiring .admire-next{min-height:49px}
+.admiring .hud-item{position:relative}
+.admiring .hud-item::after{content:"";position:absolute;top:-2px;left:0;right:0;height:44px}
+
 .result-next{flex:1.25;font-size:var(--heading)}
 .result-home{font-size:var(--body)}
 @keyframes result-mask-in{from{opacity:0}to{opacity:1}}

@@ -15,7 +15,7 @@ function texture(sample, size = 128) {
   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true
   return t
 }
-// 切片继续显示金黄顶面；只重分配平顶的材质，保留原顶点、切刀高度和底面内胚。
+// 仅原始外表皮使用金黄材质。切开的平面直接沿用内胚分组。
 function goldenSliceGeometry(height, crowned = false) {
   const geometry = cakeSliceGeometry(THREE, height, crowned)
   if (crowned) return geometry
@@ -196,7 +196,8 @@ function createAssetKit(scene) {
     layer.material.color.copy(old.color);ctx.spongeMat=layer.material
     const cutSurface=layer.material.clone();cutSurface.color.setHex(0xffe3a7)
     for(const [index,s] of ctx.slices.entries()){
-      s.geometry.dispose();s.geometry=goldenSliceGeometry(ctx.SLICE_H,index===2)
+      s.geometry.dispose()
+      s.geometry = index === 2 ? goldenSliceGeometry(ctx.SLICE_H, true) : cakeSliceGeometry(THREE, ctx.SLICE_H)
       s.material=[ctx.spongeMat,cutSurface];s.userData.assetModel='cake_slice'
     }
     ctx.sponge.material=ctx.spongeMat.clone()
@@ -206,7 +207,7 @@ function createAssetKit(scene) {
     remainderCut.vertexColors=false
     remainderCut.needsUpdate=true
     ctx.remainder.geometry.dispose()
-    ctx.remainder.geometry=goldenSliceGeometry(ctx.SLICE_H*2)
+    ctx.remainder.geometry=cakeSliceGeometry(THREE, ctx.SLICE_H*2)
     ctx.remainder.material=[ctx.sponge.material,remainderCut,remainderCut]
     ctx.spongeMat.vertexColors=false
     ctx.spongeMat.side=THREE.DoubleSide

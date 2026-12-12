@@ -1,4 +1,4 @@
-<view class="stage phase-{{phase}} {{orderDetailsOpen ? 'reading-order' : ''}}">
+<view class="stage {{admireMode ? 'admiring' : ''}} phase-{{phase}} {{orderDetailsOpen ? 'reading-order' : ''}}">
   <view class="canvas-viewport"><image wx:if="{{orderDetailsOpen || resultModalOpen}}" class="scene-still" src="{{orderDetailsOpen ? (orderBackdrop || '/images/home-bg.jpg') : (resultBackdrop || '/images/home-bg.jpg')}}" mode="aspectFill"></image><canvas
     type="webgl"
     id="glcanvas"
@@ -79,7 +79,7 @@
   <view class="hud hud-tip" wx:if="{{!error && !admireMode}}">
     <text wx:if="{{!decorPanelOpen && (phase==='weigh'||phase==='separate'||phase==='yolkMix'||phase==='whip'||phase==='foldReady'||phase==='fold')}}" class="prep-tag">备料 {{subStep}}/5 · </text>
     <text wx:if="{{debugLine}}" class="debug-text">{{debugLine}}</text>
-    <text wx:else>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '松手保存；中间视角拖到屏幕边缘可转向' : '拖动画框改位置；拖动空白处转视角') : tip)}}</text>
+    <text wx:else>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '拖到左右边缘转向，松手保存' : '拖动画框改位置；拖动空白处转视角') : tip)}}</text>
   </view>
 
   <view class="hud op-panel" wx:if="{{decorPanelOpen && !viewPanelOpen && !error && ready}}">
@@ -387,9 +387,9 @@
     </view>
   </view>
 
-  <!-- 欣赏模式：成品完整可见、可转动视角。这里同时提供三个出口：再看结果、继续下一单、回到主界面 -->
+  <!-- 欣赏模式：成品完整可见、可转动视角。布置背景时仅保留下一单和回到主界面 -->
   <view wx:if="{{admireMode && phase === 'result'}}" class="hud admire-bar">
-    <view class="admire-reopen" aria-role="button" bindtap="onReopenResult">再看结果</view>
+    <view wx:if="{{!decorPanelOpen}}" class="admire-reopen" aria-role="button" bindtap="onReopenResult">再看结果</view>
     <view class="admire-next" aria-role="button" bindtap="onNextOrder">继续下一单</view>
     <view class="admire-home" aria-role="button" bindtap="onGoHome">回到主界面</view>
   </view>

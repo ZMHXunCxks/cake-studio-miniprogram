@@ -71,7 +71,8 @@ Page({
       this.camera.updateProjectionMatrix()
       ctx.cake.visible = true; ctx.pan.visible = false
       ctx.bag.visible = ctx.nozzle.visible = ctx.spatula.visible = ctx.serrated.visible = ctx.whisk.visible = false
-      ctx.spongeMat.color.set(0xe0aa5e)
+      // 与厨房烤熟后的材质一致，外皮贴图自带金黄色，不再叠色。
+      ctx.spongeMat.color.set(ctx.cakeCrustTexture ? 0xffffff : 0xe0aa5e)
       this.trialGroup = new THREE.Group(); ctx.cake.add(this.trialGroup)
       this.decorGroup = new THREE.Group(); this.scene.add(this.decorGroup)
       this.raycaster = new THREE.Raycaster()
