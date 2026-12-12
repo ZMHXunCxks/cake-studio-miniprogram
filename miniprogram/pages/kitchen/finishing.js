@@ -1,7 +1,7 @@
 // 收尾工序：挤花（星形花嘴）→ 表面装饰（水果/蜡烛）→ 写祝福 → 出品评分与金币
 const THREE = require('./libs/three.js')
 const storage = require('../../core/storage.js')
-const { recipe, finishCream, relief } = require('./core/cream-style.js')
+const { recipe, finishCream, relief, matchWish } = require('./core/cream-style.js')
 const { WISH_INKS, WISH_BOARDS, fillingItems, getItem } = require('../../core/catalog.js')
 const { toNDC } = require('./core/touch-map.js')
 const { createDecorationModel } = require('./core/cake-decor.js')
@@ -431,32 +431,36 @@ module.exports = {
   onWishColor(e) {
     if (this.data.phase !== 'write') return
     const { palette, key } = e.currentTarget.dataset
+    let patch
     if (palette === 'ink' && WISH_INKS.some(color => color.key === key)) {
-      this.setData({ wishInk: key })
+      const board = this.data.wishMode === 'plaque' && WISH_BOARDS.find(b=>b.key===this.data.wishBoard)
+      const auto = matchWish(this.creamLayers?.coat || this.data.creamColor, placedDecorations(this.decoGroup), board)
+      patch={wishInk:key,wishStyle:key==='auto'?auto.style:this.data.wishStyle}
     } else if (palette === 'board' && this.data.wishMode === 'plaque' && WISH_BOARDS.some(color => color.key === key)) {
-      this.setData({ wishBoard: key })
+      patch={wishBoard:key}
     } else {
       return
     }
-    if (this.data.wish.trim()) this.applyWish(false)
+    if (this.data.wish.trim()) return this.applyWish(false,patch)
+    this.setData(patch)
   },
 
   onApplyWish() {
     return this.applyWish(true)
   },
 
-  async applyWish(notify) {
+  async applyWish(notify,patch={}) {
     if (this.data.phase !== 'write') return
     const text = (this.data.wish || '').trim()
     if (!text) return wx.showToast({title:'先写一句祝福吧',icon:'none'})
     const plaque = this.data.wishMode === 'plaque'
-    const board = WISH_BOARDS.find(color => color.key === this.data.wishBoard) || WISH_BOARDS[0]
-    const ink = WISH_INKS.find(color => color.key === this.data.wishInk)
-    const match = recipe(this.creamLayers?.coat || this.data.creamColor)
-    const inkColor = ink && ink.css || (plaque && board.key !== match.board ? board.ink :
-      plaque && board.key === 'berry' ? '#fff3df' : match.ink)
+    const board = WISH_BOARDS.find(color => color.key === (patch.wishBoard||this.data.wishBoard)) || WISH_BOARDS[0]
+    const ink = WISH_INKS.find(color => color.key === (patch.wishInk||this.data.wishInk))
+    const auto = matchWish(this.creamLayers?.coat || this.data.creamColor, placedDecorations(this.decoGroup), plaque && board)
+    const inkColor = ink?.css || auto.ink
+    const style = ink?.css ? this.data.wishStyle : auto.style
     const request = this._wishRequest = (this._wishRequest || 0) + 1
-    this.setData({ wishApplying: true })
+    this.setData({ ...patch, wishStyle:style, wishApplying:true })
     try {
       const canvas = await this.getCanvas('#tex-wish')
       if (this._disposed || this.data.phase !== 'write' || this._wishRequest !== request) return
@@ -480,10 +484,10 @@ module.exports = {
       ctx.font = 'bold ' + size + 'px sans-serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      relief(ctx, this.wishPlane, text, inkColor, match.style)
+      relief(ctx, this.wishPlane, text, inkColor, style)
       if (plaque) {
         const gradient = ctx.createLinearGradient(0, 0, 0, height)
-        gradient.addColorStop(0, board.key === 'berry' ? '#be5872' : board.key === 'matcha' ? '#547547' : board.css)
+        gradient.addColorStop(0, auto.top)
         gradient.addColorStop(1, board.bottom)
         ctx.fillStyle = gradient
         ctx.fillRect(0, 0, width, height)
@@ -492,7 +496,7 @@ module.exports = {
         ctx.strokeRect(10, 10, 492, 132)
       }
       // 保留全分辨率字底与细描边，保护长祝福中的细笔画。
-      ctx.strokeStyle = new THREE.Color(inkColor).getHSL({}).l > .4 ? '#60392e' : '#fff1d8'
+      ctx.strokeStyle = !ink?.css ? auto.outline : new THREE.Color(inkColor).getHSL({}).l > .4 ? '#60392e' : '#fff1d8'
       ctx.lineWidth = 4
       ctx.lineJoin = 'round'
       ctx.strokeText(text, width / 2, height / 2 + 2)

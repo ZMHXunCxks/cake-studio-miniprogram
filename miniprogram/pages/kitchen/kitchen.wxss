@@ -272,3 +272,5 @@ page{height:100%;overflow:hidden}
   content:"↶";margin-right:var(--inset);font-weight:600
 }
 .stage .discard,.stage .undo-deco,.stage .clear-btn{flex-direction:row}
+
+.wall-tabs{order:3;width:100%;display:flex;flex:none;height:44px;background:#2d261f}.wall-tabs .wall-target{height:44px;flex:1;text-align:center;line-height:44px;background:#493726;color:#ffedc6;font-size:13px;border-radius:10px}

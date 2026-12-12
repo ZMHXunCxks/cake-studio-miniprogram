@@ -31,8 +31,8 @@ function evaluateCake(input) {
     if (extra.length) { fillingLoss += 5; fillingReasons.push('第' + (layer + 1) + '层多放了' + extra.map(nameOf).join('、')) }
   }
   add('filling', '夹心要求', 15, fillingLoss, fillingReasons.join('；'))
-  const wrongCream = ['fill1', 'fill2', 'coat'].filter(key => input.creamLayers?.[key] !== order.cream)
-  add('cream', '奶油口味与颜色', 10, wrongCream.length * 3.34, '有' + wrongCream.length + '层奶油与' + order.creamName + '不一致')
+  const missingCream = ['fill1', 'fill2', 'coat'].filter(key => !input.creamLayers?.[key])
+  add('cream', '奶油分层', 10, missingCream.length * 3.34, '有' + missingCream.length + '层未完成奶油')
   let decoLoss = 0
   const decoReasons = [], actual = input.decorationCounts || {}
   for (const item of order.decorations) {

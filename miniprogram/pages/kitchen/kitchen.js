@@ -18,7 +18,7 @@ const { loadFruitAtlas, createFruitModel } = require('./core/fruit-models.js')
 const { applyFloorTexture } = require('./core/bakery-room.js')
 const { disposeWallTexture, applyWallTexture } = require('./core/wall-texture.js')
 const { addSunPatch, addWallGlow } = require('./core/light-patch.js')
-const { wallPointFromTouch, slideAlongWall } = require('./core/wall-hit.js')
+const { wallPointFromTouch, slideAlongWall, tabAt, legal, across, escapeOverlap } = require('./core/wall-hit.js')
 const { buildEnvironment } = require('./core/environment-map.js')
 const { addPlant } = require('./core/plant-decor.js')
 const { loadWoodMaterial, loadKraftMaterial, unifyMaterials, attachShelfLabels } = require('./core/material-kit.js')
@@ -663,7 +663,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     this.advanceCamera(Date.now())
-    this.advanceDecorDrag(Date.now())
     this.advanceStirMotion(Date.now())
     this.advanceOvenGlow(Date.now())
     this.advanceEggFlights(Date.now())
@@ -1735,80 +1734,73 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   // ---------- 第六轮补：蛋白霜倒入蛋黄糊（碗端过去往下倒） ----------
-  // 镜头跟随倒碗移动（只转向、不位移不缩放）→ 蛋白碗 bowlB 端到蛋黄碗左侧上方倾斜
-  // → 奶白色液柱 + 蛋白泡沫液面下降 + 蛋黄糊液面微涨 → 回正放回，再切到翻拌阶段。不可跳过，中断直接跳到结束态。
+  // 以同一条时间曲线控制出料和接料，回程让镜头留在翻拌碗。
   playPourMeringue() {
     if (this._meringueAnim) return
-    const bowl = this.bowlB.group
-    const foam = this.bowlB.contents.foam
-    this._meringueAnim = {
-      start: Date.now(),
-      home: bowl.position.clone(),
-      homeRot: bowl.rotation.clone(),
-      rim: this.measureBowlRim(bowl),
-      level0: foam.userData.fill ? foam.userData.fill.level : .066
+    const bowl=this.bowlB.group, foam=this.bowlB.contents.foam
+    const yolk=this.bowlA.contents.yolkBatter
+    const target=this.bowlA.group.position
+    this._meringueAnim={
+      start:Date.now(), home:bowl.position.clone(), homeRot:bowl.rotation.clone(),
+      rim:this.measureBowlRim(bowl), level0:foam.userData.fill.level,
+      base:yolk.userData.fill.level, color:yolk.material.color.clone(),
+      focus:this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(this.camera.position.distanceTo(bowl.position)).add(this.camera.position),
+      above:target.clone().add(new THREE.Vector3(-.182,.238,0)),
+      land:target.clone(), look:target.clone()
     }
-    this._pouring = true
-    if (this.whisk) this.whisk.visible = false
-    this.bowlB.contents.peaks.visible = false
-    this.setData({ tip: '蛋白霜倒入蛋黄糊中…' })
+    this.cameraMove=null
+    this._pouring=true
+    if (this.whisk) this.whisk.visible=false
+    this.bowlB.contents.peaks.visible=false
+    this.setData({tip:'把蛋白霜倒入蛋黄糊中…'})
   },
 
   advancePourMeringue(now) {
-    const a = this._meringueAnim
+    const a=this._meringueAnim
     if (!a) return
-    // 倾倒角 -1.2rad(约-70°)：碗口沿朝向目标碗一侧，液柱从近目标侧的沿口挂下；
-    // 原来的 -1.75 会让沿口翻到碗身左下方，看起来像从碗底漏出来
-    const CARRY_MS = 800, POUR_MS = 900, BACK_MS = 700, TILT = -1.05
-    const elapsed = now - a.start
-    const bowl = this.bowlB.group
-    // 镜头跟随：每帧只把视线转向蛋白碗（位置钉死，不缩放），yaw/pitch 写回供 advanceCamera 使用
-    const focus = bowl.getWorldPosition(new THREE.Vector3())
-    focus.y += .05
-    this.camera.lookAt(focus)
-    this.yaw = this.camera.rotation.y
-    this.pitch = this.camera.rotation.x
-    const target = this.bowlA.group.position
-    // 蛋白碗端到蛋黄碗左侧上方倾倒（碗沿在碗口左上方，液柱向右下流入）
-    const pourPos = new THREE.Vector3(target.x - .14, target.y + .24, target.z)
-    const yolk = this.bowlA.contents.yolkBatter
-    const level0 = yolk.userData.fill ? yolk.userData.fill.level : .048
-    const land = new THREE.Vector3(target.x, target.y + level0 + .01, target.z)
-    const t1 = elapsed
-    if (t1 < CARRY_MS) {
-      const u = t1 / CARRY_MS
-      const e = u * u * (3 - 2 * u)
-      bowl.position.lerpVectors(a.home, pourPos, e)
-      bowl.position.y += .06 * Math.sin(Math.PI * e)
-      bowl.rotation.z = a.homeRot.z + TILT * e
+    const t=now-a.start
+    if (t>=2760) return this.finishMeringuePour()
+    const smooth=n=>{const x=clamp(n,0,1);return x*x*(3-2*x)}
+    const carry=smooth(t/820), back=smooth((t-2040)/720)
+    const u=clamp((t-820)/1220,0,1), flow=smooth(u), rise=smooth((u-.07)/.93)
+    const bowl=this.bowlB.group, target=this.bowlA.group.position
+    const foam=this.bowlB.contents.foam, yolk=this.bowlA.contents.yolkBatter
+    const mix=this.bowlA.contents.finalBatter
+    const travel=carry-back
+    bowl.position.lerpVectors(a.home,a.above,travel)
+    bowl.position.y+=.058*Math.sin(Math.PI*travel)
+    bowl.rotation.z=a.homeRot.z-(.83*smooth((t-410)/410)+.43*flow)*(1-smooth((t-2040)/420))
+    a.look.copy(target)
+    a.look.x-=.075*(1-back)
+    a.look.y+=.142-.085*back
+    a.look.lerp(a.focus,1-carry)
+    this.camera.lookAt(a.look)
+    this.yaw=this.camera.rotation.y
+    this.pitch=this.camera.rotation.x
+    if (t<820) return
+    if (t>=2040) {
+      this.hideBatterStream()
+      foam.visible=yolk.visible=false
+      mix.visible=true
+      updateBowlFill(mix,.063)
       return
     }
-    const t2 = t1 - CARRY_MS
-    if (t2 < POUR_MS) {
-      const u = t2 / POUR_MS
-      bowl.position.copy(pourPos)
-      bowl.rotation.z = a.homeRot.z + TILT
-      updateBowlFill(this.bowlB.contents.foam, a.level0 * (1 - u))
-      updateBowlFill(yolk, level0 + (.056 - level0) * u)
-      this.updateBatterStream(bowl, null, land, 0xf7f3ea, a.rim)
-      return
-    }
-    const t3 = t2 - POUR_MS
-    this.hideBatterStream()
-    if (t3 < BACK_MS) {
-      const u = t3 / BACK_MS
-      const e = u * u * (3 - 2 * u)
-      bowl.position.lerpVectors(pourPos, a.home, e)
-      bowl.position.y += .05 * Math.sin(Math.PI * e)
-      bowl.rotation.z = a.homeRot.z + TILT * (1 - e)
-      return
-    }
-    this.finishMeringuePour()
+    const level=a.base+(.063-a.base)*rise
+    updateBowlFill(foam,.009+(a.level0-.009)*(1-flow))
+    foam.visible=u<.97
+    updateBowlFill(yolk,level)
+    yolk.material.color.copy(a.color).lerp(mix.material.color,rise)
+    a.land.copy(target)
+    a.land.y+=level-.003
+    a.land.x+=.015-.022*flow
+    this.updateBatterStream(bowl,null,a.land,0xfff8e9,a.rim,u)
   },
 
   finishMeringuePour() {
     const a = this._meringueAnim
     if (!a) return
+    this.bowlA.contents.yolkBatter.material.color.copy(a.color)
+    updateBowlFill(this.bowlA.contents.finalBatter,.063)
     this._meringueAnim = null
     this._pouring = false
     this._defaultView = false
@@ -1886,7 +1878,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
 
   // target/color/rimLocal 为可选：target 覆盖落点（蛋白霜倒入用，落点是蛋黄碗液面），
   // color 设液柱颜色，rimLocal 覆盖碗沿锚点（各碗实测值）。后三个不传时行为与第六轮版一致。
-  updateBatterStream(bowl, mold, target, color, rimLocal) {
+  updateBatterStream(bowl, mold, target, color, rimLocal, flow) {
     const s = this.ensureBatterStream()
     if (color) s.mesh.material.color.setHex(color)
     const rimAnchor = rimLocal || { r: .112, top: .078 }
@@ -1902,10 +1894,15 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     const outDir = new THREE.Vector3(lip.x - bowl.position.x, 0, lip.z - bowl.position.z).normalize()
     // 出液点向外+向上抬出碗沿顶边，保证内壁段与下落段在沿口处视觉连续不断裂
-    lip.addScaledVector(outDir, s.thick * 1.1)
+    lip.addScaledVector(outDir, target ? .004 : s.thick * 1.1)
     lip.y += s.thick * .3
     const p0 = bowl.localToWorld(new THREE.Vector3(Math.cos(lipAngle) * rimAnchor.r * .45, rimAnchor.top * .75, Math.sin(lipAngle) * rimAnchor.r * .45))
     const ctrl = bowl.localToWorld(new THREE.Vector3(Math.cos(lipAngle) * rimAnchor.r * .85, rimAnchor.top * .35, Math.sin(lipAngle) * rimAnchor.r * .85))
+    if (target) {
+      const y=this.bowlB.contents.foam.userData.fill.level
+      p0.copy(bowl.localToWorld(new THREE.Vector3(.025,y-.004,0)))
+      ctrl.copy(bowl.localToWorld(new THREE.Vector3(.084,.036,0)))
+    }
     const tx = target ? target.x : mold.x
     const ty = target ? target.y : mold.y + BATTER_CAKE_H * this.cake.scale.y + .012
     const tz = target ? target.z : mold.z
@@ -1914,7 +1911,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const SPLIT = .4
     let v = 0
     for (let si = 0; si <= s.seg; si++) {
-      const u = si / s.seg
+      const k=si/s.seg
+      const tail=target ? clamp((flow-.89)/.11,0,1) : 0
+      const u=target ? tail+(clamp(flow/.09,0,1)-tail)*k : k
       let cx, cy, cz
       if (u < SPLIT) {
         const t = u / SPLIT, it = 1 - t
@@ -1927,10 +1926,13 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         cz = lip.z + (tz - lip.z) * t
         cy = lip.y + (ty - lip.y) * t * t
       }
-      const r = (s.thick * (1 - u) + s.thin * u) * (1 + .08 * Math.sin(time * 10 + u * 6))
+      const width=target ? (.017-.009*u)*Math.min(1,flow*14,(1-flow)*12)*(.72+.48*Math.sin(Math.PI*flow)) : s.thick*(1-u)+s.thin*u
+      const r = width * (1 + .08 * Math.sin(time * 10 + u * 6))
       for (let ri = 0; ri < s.radial; ri++) {
         const a = ri / s.radial * Math.PI * 2
-        pos.setXYZ(v++, cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r)
+        // 流体沿碗壁转弯时维持横截面，避免沿口变成一张薄片。
+        const bend=target ? 1.34*Math.max(0,1-Math.abs(u-.4)*4) : 0
+        pos.setXYZ(v++,cx+Math.cos(a)*r*Math.cos(bend),cy+Math.cos(a)*r*Math.sin(bend),cz+Math.sin(a)*r)
       }
     }
     pos.needsUpdate = true
@@ -2489,7 +2491,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       const f = this.fillings[i]
       f.ridge.visible = false
       const key = 'fill'+(i+1)
-      const color = validColor(cp.creamLayers && cp.creamLayers[key]) || validColor(this.data.order.cream)
+      const color = validColor(cp.creamLayers && cp.creamLayers[key]) || creamChoices[0]
       this.creamLayers[key] = color.key
       f.smooth.material.color.set(color.value)
       const record = cp.fruitLayers && cp.fruitLayers[i] || {}
@@ -2575,7 +2577,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     if (['pipe','deco','write'].includes(phase)) {
-      const color = validColor(cp.creamLayers && cp.creamLayers.coat) || validColor(this.data.order.cream)
+      const color = validColor(cp.creamLayers && cp.creamLayers.coat) || creamChoices[0]
       this.creamLayers.coat = color.key
       this.styleCream(color)
       this.creamColorValue = color.value
@@ -2659,6 +2661,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     // 第六轮补：蛋白霜倒入动画播到一半就重做本单时，把蛋白碗归位、恢复尖角显隐。
     if (this._meringueAnim) {
       const ma = this._meringueAnim
+      this.bowlA.contents.yolkBatter.material.color.copy(ma.color)
       this.bowlB.group.position.copy(ma.home)
       this.bowlB.group.rotation.copy(ma.homeRot)
       this._meringueAnim = null
@@ -2978,7 +2981,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       } else {
         if (gesture.kind === 'decorPlace') {
           gesture.last = t
-          this.previewDecorAt(t)
+          this.advanceDecorDrag()
         }
         // 拿袋后进入坯面即可落笔。普通转视角只有起点附近能转为涂抹。
         if (gesture.kind === 'bagDrag' && this.assemblyHit(t)) gesture.kind = 'paint'
@@ -3193,7 +3196,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       for (let node = hit?.object; node && node !== this.decorGroup; node = node.parent) if (ART_LAYOUT[node.name]) { key = node.name; break }
     }
     if (!key) return false
-    this.setData({ decorPlacementKey: key })
+    if(this.data.decorPlacementKey!==key)this.setData({ decorPlacementKey: key })
     // 顶视机位只见工作台。已选画框时回到它所在墙面，再开始挪动。
     if (this.workOrbit && this.workOrbit.sphere.phi < .5) {
       this.decorPreviewKey = key
@@ -3212,40 +3215,33 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.decorPanAt = null
   },
 
-  advanceDecorDrag(now) {
-    const g = this.gesture
-    // 选中挂画的近景和全局视角都允许边缘转向。旋转后用新相机重算墙面落点。
-    if (!this.data.decorPanelOpen || g?.kind !== 'decorPlace' || !g.last) { this.decorPanAt = now; return }
-    const dt = Math.min(.05, Math.max(0, (now - (this.decorPanAt || now)) / 1000))
-    this.decorPanAt = now
-    const edge = clamp((g.last.x - this.width + 44) / 32, 0, 1) - clamp((44 - g.last.x) / 32, 0, 1)
-    if (edge) { this.dragCamera(edge * .71 * dt / .0045, 0); this.previewDecorAt(g.last) }
+  onWallTab(e) {
+    const key=this.data.decorPlacementKey
+    if(!key)return wx.showToast({title:'先点挂画的「改位置」',icon:'none'})
+    const current=getApp().globalData.save
+    const point=across(THREE,this,key,['left','back','right','front'][Number(e.currentTarget.dataset.wall)],current.artPositions||{},false)
+    if(!point)return wx.showToast({title:'这面墙暂时放不下',icon:'none'})
+    const frame=this.decorGroup.getObjectByName(key)
+    if(!frame)return
+    this.decorDragPoint=point
+    this.placeDecorAt()
   },
-
+  advanceDecorDrag() {
+    if(this.gesture?.kind==='decorPlace' && this.gesture.last)this.previewDecorAt(this.gesture.last)
+  },
   decorWallPoint(t) {
     const key = this.data.decorPlacementKey
     if (!key) return null
     const found = wallPointFromTouch(THREE, this, t)
     if (!found) return null
-    const { point, wallId, center } = found
-    const save = getApp().globalData.save || {}, occupied = (save.owned || []).filter(k => ART_LAYOUT[k])
-    if (!canPlaceArt(key, point.x, point.y, save.artPositions || {}, occupied, wallId)) return null
-    const pose = artTransform(key, { [key]: point }), frame = ART_LAYOUT[key], half = new THREE.Vector3(frame.width / 2, frame.height / 2, .022)
-    if (wallId === 'left' || wallId === 'right') [half.x, half.z] = [half.z, half.x]
-    const position = new THREE.Vector3(...pose.position), box = new THREE.Box3(position.clone().sub(half), position.clone().add(half))
-    let blocked = false
-    this.scene.traverse(o => {
-      if (!o.visible || !(o.userData.collisionBox || /^(cabinet|back-wall-shelf.*)$/.test(o.name))) return
-      const obstacle = o.userData.collisionBox || new THREE.Box3().setFromObject(o)
-      const first = this.raycaster.ray.intersectBox(obstacle, new THREE.Vector3())
-      if (box.intersectsBox(obstacle) || (first && first.distanceTo(this.raycaster.ray.origin) < center.distanceTo(this.raycaster.ray.origin) - .04)) blocked = true
-    })
-    return blocked ? null : point
+    return legal(THREE,this,key,found.point,getApp().globalData.save?.artPositions||{},found.center) ? found.point : null
   },
-
   previewDecorAt(t) {
     const frame = this.decorDragFrame?.frame
-    const point = slideAlongWall(this, t, this.gesture?.last && frame, this.decorWallPoint)
+    const wall=this.gesture?.last && tabAt(this,t)
+    const point=wall ? across(THREE,this,this.data.decorPlacementKey,wall,getApp().globalData.save?.artPositions||{},false)
+      : slideAlongWall(this,t,this.gesture?.last && frame,this.decorWallPoint) ||
+        (this.gesture?.last ? escapeOverlap(THREE,this,this.data.decorPlacementKey,t,getApp().globalData.save?.artPositions||{},this.decorDragFrame) : null)
     this.decorDragPoint = point
     if (point && frame) {
       const pose = artTransform(this.data.decorPlacementKey, { [this.data.decorPlacementKey]: point })
@@ -3351,11 +3347,15 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const key = e.currentTarget.dataset.key
     const color = creamChoices.find((c) => c.key === key)
     if (!color || !this.data.phase.endsWith('Pipe') || this.data.reworking) return
-    if (this.data.appliedCream && this.data.appliedCream !== key) {
-      this.setData({materialNote:'先刮净本层奶油，再换颜色重新挤'})
-      return
+    // 只更新当前层材质，不重置已完成的覆盖范围。
+    if (this.data.appliedCream) {
+      for (const target of this.currentTargets()) {
+        target.smooth.material.color.set(color.value)
+        target.ridge.material.color.set(color.value)
+      }
+      this.creamColorValue = color.value
     }
-    this.setData({creamColor:key, materialNote:''})
+    this.setData({creamColor:key, appliedCream:this.data.appliedCream ? key : '', materialNote:''})
   },
 
   dispose() {

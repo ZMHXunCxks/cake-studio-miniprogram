@@ -1,4 +1,5 @@
 <view class="stage {{admireMode ? 'admiring' : ''}} phase-{{phase}} {{orderDetailsOpen ? 'reading-order' : ''}}">
+  <view class="wall-tabs" wx:if="{{decorPanelOpen}}"><view class="wall-target" data-wall="0" bindtap="onWallTab">左墙</view><view class="wall-target" data-wall="1" bindtap="onWallTab">正墙</view><view class="wall-target" data-wall="2" bindtap="onWallTab">右墙</view><view class="wall-target" data-wall="3" bindtap="onWallTab">背墙</view></view>
   <view class="canvas-viewport"><image wx:if="{{orderDetailsOpen || resultModalOpen}}" class="scene-still" src="{{orderDetailsOpen ? (orderBackdrop || '/images/home-bg.jpg') : (resultBackdrop || '/images/home-bg.jpg')}}" mode="aspectFill"></image><canvas
     type="webgl"
     id="glcanvas"
@@ -72,14 +73,14 @@
   <view class="hud order-line" wx:if="{{!error && order && phase !== 'result'}}" bindtap="onOpenOrder">
     <view class="paper-pin"></view>
     <view class="ticket-top"><text class="ticket-label">{{order.title}}</text><text class="ticket-more">看整张单子 ›</text></view>
-    <view class="ticket-summary">{{order.creamName}}奶油 · {{order.fillingText}}</view>
+    <view class="ticket-summary">奶油自由配色 · {{order.fillingText}}</view>
     <view class="ticket-bottom"><text>写「{{order.wish}}」</text><text>{{order.quote}} 金币</text></view>
   </view>
 
   <view class="hud hud-tip" wx:if="{{!error && !admireMode}}">
     <text wx:if="{{!decorPanelOpen && (phase==='weigh'||phase==='separate'||phase==='yolkMix'||phase==='whip'||phase==='foldReady'||phase==='fold')}}" class="prep-tag">备料 {{subStep}}/5 · </text>
     <text wx:if="{{debugLine}}" class="debug-text">{{debugLine}}</text>
-    <text wx:else>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '拖到左右边缘转向，松手保存' : '拖动画框改位置；拖动空白处转视角') : tip)}}</text>
+    <text wx:else>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '拖到上方墙签换墙，松手保存' : '拖动画框改位置；拖动空白处转视角') : tip)}}</text>
   </view>
 
   <view class="hud op-panel" wx:if="{{decorPanelOpen && !viewPanelOpen && !error && ready}}">
@@ -227,7 +228,7 @@
         <view class="mini-btn" bindtap="onToggleViewMode">{{viewMode ? '返回操作' : '转动视角'}}</view>
         <view class="mini-btn primary" bindtap="onPipeDone">挤好了，去抹平</view>
       </view>
-      <view wx:if="{{materialNote}}" class="material-note">{{materialNote}}</view>
+      <view wx:if="{{appliedCream}}" class="material-note">{{reworking ? materialNote : "本层可直接点选换色"}}</view>
       <view wx:if="{{appliedCream}}" class="mini-btn clear-btn" bindtap="onClearCream">{{reworking ? '正在刮除…' : '刮净本层奶油'}}</view>
       <scroll-view scroll-x class="color-row">
         <view
@@ -400,7 +401,7 @@
       <view class="sheet-heading"><text>蛋糕订做单</text><view class="sheet-close" aria-role="button" aria-label="关闭便签" bindtap="onCloseSheet">×</view></view>
       <scroll-view scroll-y class="paper-scroll">
         <view class="order-detail-title">{{order.title}}</view>
-        <view class="order-detail-row"><text>奶油</text><view>{{order.creamName}}，里外用同一种</view></view>
+        <view class="order-detail-row"><text>奶油</text><view>每层颜色自由选择</view></view>
         <view class="order-detail-row"><text>夹心</text><view>{{order.fillingText}}</view></view>
         <view class="order-detail-row"><text>奶油花</text><view>{{order.rosettes}} 朵</view></view>
         <view class="order-detail-row"><text>顶饰</text><view>{{order.decorationText}}</view></view>

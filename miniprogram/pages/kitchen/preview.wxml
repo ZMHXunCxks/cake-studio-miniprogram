@@ -1,5 +1,6 @@
 <view class="preview-page">
   <view class="preview-head"><view class="title">{{environment ? '厨房试摆' : '蛋糕试摆'}}</view><view class="caption">试摆免费，退出后照常做原来那一单。</view></view>
+  <view class="wall-tabs" wx:if="{{environment}}"><view class="wall-target" data-wall="0" bindtap="onWallTab">左墙</view><view class="wall-target" data-wall="1" bindtap="onWallTab">正墙</view><view class="wall-target" data-wall="2" bindtap="onWallTab">右墙</view><view class="wall-target" data-wall="3" bindtap="onWallTab">背墙</view></view>
   <view class="preview-viewport"><canvas type="webgl" id="preview-canvas" class="preview-canvas" hidden="{{error || renderPaused}}" style="width:{{canvasWidth}};height:{{canvasHeight}}" bindtouchstart="onTouchStart" catchtouchmove="onTouchMove" bindtouchend="onTouchEnd" bindtouchcancel="onTouchEnd"></canvas></view>
   <canvas type="2d" id="tex-wall" class="tex-canvas"></canvas>
   <canvas type="2d" id="tex-floor" class="tex-canvas"></canvas>
@@ -31,10 +32,10 @@
     <view wx:if="{{environment}}" class="{{viewPreset === 'room' ? 'active' : ''}}" data-view="room" bindtap="onPresetView">全屋</view>
     <view data-zoom="in" bindtap="onZoom">放大</view><view data-zoom="out" bindtap="onZoom">缩小</view>
   </view>
-  <view wx:if="{{artMoving}}" class="preview-moving-tip">拖动画框换位置 · 靠近左右边缘自动转向 · 可用放大/缩小找位置 · 点一下画框确认</view>
+  <view wx:if="{{artMoving}}" class="preview-moving-tip">拖到上方墙签换墙，再拖动微调，点完成挪动</view>
   <view class="preview-controls">
     <view class="product-detail"><image src="{{selected.image}}" mode="aspectFit" bindtap="onPhoto"></image><view><view class="product-name">{{selected.name}} <text>{{selected.price}} 金币</text></view><view class="caption">{{selected.desc}}</view></view></view>
-    <view class="caption">{{environment ? '单指拖动换角度，双指缩放；点商品可换一件。' : '点蛋糕放材料，单指拖动换角度，双指缩放。'}}</view>
+    <view class="caption">{{environment ? '拖动画框平移，拖到墙签换墙。用按钮调整视角。' : '点蛋糕放材料，单指拖动换角度，双指缩放。'}}</view>
     <view wx:if="{{selected.cat === 'filling'}}" class="preview-tools modes"><view class="{{layer ? 'active' : ''}}" data-layer="yes" bindtap="onLayer">试夹心</view><view class="{{!layer ? 'active' : ''}}" data-layer="no" bindtap="onLayer">试顶面</view></view>
     <scroll-view wx:if="{{!environment}}" scroll-x class="horizontal"><view class="chips"><view wx:for="{{colors}}" wx:key="key" class="chip {{cream === item.key ? 'active' : ''}}" data-key="{{item.key}}" bindtap="onColor"><text style="background:{{item.css}}" class="swatch"></text>{{item.name}}</view></view></scroll-view>
     <scroll-view scroll-x class="horizontal"><view class="chips"><view wx:for="{{options}}" wx:key="key" class="choice {{selected.key === item.key ? 'active' : ''}}" data-key="{{item.key}}" bindtap="onSelect"><image src="{{item.image}}" mode="aspectFit"></image><view>{{item.name}}</view></view></view></scroll-view>

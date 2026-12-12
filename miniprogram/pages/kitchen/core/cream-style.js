@@ -93,5 +93,39 @@ function relief(ctx, plane, text, color, style) {
   m.metalness=style==='金粉巧克力' ? .22 : 0
   m.emissive.copy(m.color).multiplyScalar(.15)
 }
-module.exports = {colors,recipe,finishCream,relief}
+// 文字同时校验铭牌渐变两端。只在点选或写字时计算，不在逐帧循环中运行。
+function luminance(hex) {
+  const n = parseInt(hex.slice(1),16)
+  return [16,8,0].reduce((sum,shift,i)=>{
+    const v=((n>>shift)&255)/255
+    return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+  },0)
+}
+function matchWish(key, counts, board) {
+  const cream=colors.find(c=>c.key===key)||colors[0], base=recipe(cream.key)
+  const accents=Object.keys(counts)
+  const cool=['taro','blue','matcha'].includes(key)
+  const berry=accents.some(x=>/berry|heart|flower|pink|bow|peach|jam/i.test(x))
+  const cocoa=accents.some(x=>/chocolate|oreo|figure|cookie|cat|nailong|panda/i.test(x))
+  const top=board ? ({berry:'#ae4965',matcha:'#506d3f'}[board.key]||board.css) : cream.css
+  const bg=[luminance(top),luminance(board?.bottom||top)]
+  const dark=bg[0] < .18
+  const pale={white:'#fff8e9',pink:'#fff0f5',yellow:'#fff7db',blue:'#ecfaff',matcha:'#faffde',taro:'#faf0ff',mango:'#fff1d9'}
+  const deep={taro:'#51265e',mango:'#78300d',matcha:'#16260f'}
+  const accent=berry?'#842041':cocoa?'#532817':deep[key]||base.ink
+  const candidates=dark ? [berry?'#ffe3ed':cocoa?'#ffe9b3':pale[key]||base.ink,cool?'#f4faff':'#fff7e7','#ffffff'] :
+    [accent,base.ink,cool?'#182437':'#301614','#120b0c','#000000','#ffffff']
+  const ratio=hex=>Math.min(...bg.map(v=>(Math.max(v,luminance(hex))+.05)/(Math.min(v,luminance(hex))+.05)))
+  let ink=candidates.find(c=>ratio(c)>=4.5)||'#ffffff'
+  // 即使装饰相同，也保留当前口味的冷暖倾向。
+  if(berry||cocoa){
+    const tint=dark ? pale[key]||base.ink : deep[key]||base.ink
+    const tones=[1,3,5].map(i=>Math.round(parseInt(ink.slice(i,i+2),16)*.74+parseInt(tint.slice(i,i+2),16)*.26))
+    const blended='#'+tones.map(n=>n.toString(16).padStart(2,'0')).join('')
+    if(ratio(blended)>=4.5)ink=blended
+  }
+  const style=cocoa?(dark?'金粉巧克力':'巧克力'):berry?'翻糖':base.style
+  return {top,ink,style,contrast:ratio(ink),outline:luminance(ink)>.4?(cool?'#202e44':'#532519'):(cool?'#eef7ff':'#fff1d8')}
+}
+module.exports = {colors,recipe,finishCream,relief,matchWish}
 
