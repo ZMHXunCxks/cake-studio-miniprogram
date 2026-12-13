@@ -2,7 +2,7 @@
 const THREE = require('./libs/three.js')
 const storage = require('../../core/storage.js')
 const { recipe, finishCream, relief, matchWish } = require('./core/cream-style.js')
-const { WISH_INKS, WISH_BOARDS, fillingItems, getItem } = require('../../core/catalog.js')
+const { WISH_INKS, WISH_BOARDS, getItem } = require('../../core/catalog.js')
 const { toNDC } = require('./core/touch-map.js')
 const { createDecorationModel } = require('./core/cake-decor.js')
 const { setBagPressure } = require('./core/bag-pressure.js')
@@ -17,22 +17,34 @@ const SQUEEZE_DIRECTION = new THREE.Vector3(.18, -1, -.26).normalize()
 const NOZZLE_LENGTH = .016
 const ROSETTE_DURATION = 1000
 // 奶油花成型后的尺寸：底半径（含星形扰动）与高度，用于把装饰垫到花顶上
-const ROSETTE_RADIUS = .0166
+const ROSETTE_RADIUS = .0177
+const FLOWER_SIZES = { 小: .72, 中: 1, 大: 1.4 }
+const flowerScale = size => FLOWER_SIZES[size] || 1
+const flowerRadius = mesh => ROSETTE_RADIUS * (mesh.userData.flowerScale || 1)
 const ROSETTE_HEIGHT = .02
+const FRUIT_DEPTH = {
+  strawberry: .0038, mango: .0045, blueberry: .0045, kiwi: .002,
+  banana: .002, peach: .0045, pineapple: .0045, cranberry: .0014
+}
 const TOP_NORMAL = new THREE.Vector3(0, 1, 0)
 
 // 星形花嘴挤出的奶油花：Lathe 轮廓 + 螺旋星形扰动，越往上越收尖。
 // 几何体与材质按颜色缓存：按住连挤会连续生成很多朵，每朵都新建几何体和材质
 // 会持续申请显存并触发着色器编译，卡顿就出在这里。
 let ROSETTE_GEOMETRY = null
+let PRESSED_ROSETTE = null
 const ROSETTE_MATERIALS = {}
 
-function rosetteGeometry() {
-  if (ROSETTE_GEOMETRY) return ROSETTE_GEOMETRY
+function rosetteGeometry(pressed = false) {
+  const cached = pressed ? PRESSED_ROSETTE : ROSETTE_GEOMETRY
+  if (cached) return cached
   const profile = []
   for (let i = 0; i <= 10; i++) {
     const t = i / 10
-    profile.push(new THREE.Vector2(0.013 * (1 - t) + 0.0008, t * 0.02))
+    const radius = .013 * (1 - t) + .0008
+    profile.push(pressed
+      ? new THREE.Vector2(radius + .0045 * Math.sin(Math.PI * t), .02 * Math.sin(2.38 * t))
+      : new THREE.Vector2(radius, t * .02))
   }
   const geo = new THREE.LatheGeometry(profile, 24)
   const pos = geo.attributes.position
@@ -41,12 +53,13 @@ function rosetteGeometry() {
     const y = pos.getY(i)
     const z = pos.getZ(i)
     const angle = Math.atan2(z, x)
-    const swirl = 1 + Math.cos(angle * 6 + y * 260) * 0.28
+    const swirl = 1 + Math.cos(angle * 6 + y * (pressed ? 105 : 260)) * 0.28
     pos.setX(i, x * swirl)
     pos.setZ(i, z * swirl)
   }
   geo.computeVertexNormals()
-  ROSETTE_GEOMETRY = geo
+  if (pressed) PRESSED_ROSETTE = geo
+  else ROSETTE_GEOMETRY = geo
   return geo
 }
 
@@ -62,6 +75,47 @@ function rosetteMaterial(color) {
 
 function createRosette(color) {
   return new THREE.Mesh(rosetteGeometry(), rosetteMaterial(color))
+}
+
+function resetFlower(flower) {
+  flower.geometry = rosetteGeometry()
+  flower.scale.setScalar(flower.userData.flowerScale || 1)
+}
+
+function seatFruit(fruit, support, flowers, depth) {
+  const scale = support.userData.flowerScale || 1
+  const distance = Math.hypot(fruit.position.x - support.position.x, fruit.position.z - support.position.z)
+  const pressure = Math.max(0, 1 - distance / (flowerRadius(support) + fruit.userData.radius))
+  const spread = scale * (1 + .18 * pressure)
+  if (pressure >= .5) support.geometry = rosetteGeometry(true)
+  support.scale.set(spread, scale * (1 - .3 * pressure), spread)
+
+  fruit.updateMatrixWorld(true)
+  const model = fruit.children[0]
+  const flesh = model.isMesh ? model : model.children[0]
+  const ray = new THREE.Raycaster(new THREE.Vector3(), TOP_NORMAL)
+  const point = new THREE.Vector3()
+  const hits = []
+  let lift = 0
+  for (const flower of flowers) {
+    if (!flower.userData.isRosette || flower.position.distanceTo(fruit.position) > flowerRadius(flower) + fruit.userData.radius) continue
+    const vertices = flower.geometry.attributes.position
+    for (let index = vertices.count - 1; index >= 0; index -= 2) {
+      point.fromBufferAttribute(vertices, index).multiply(flower.scale).add(flower.position)
+      if (point.y < fruit.position.y + lift - .0015) continue
+      ray.ray.origin.set(point.x, fruit.position.y - .03, point.z)
+      hits.length = 0
+      ray.intersectObject(flesh, false, hits)
+      if (hits.length) lift = Math.max(lift, point.y - hits[0].point.y)
+    }
+  }
+  if (!lift) {
+    resetFlower(support)
+    if (!fruit.userData.freeAccent) fruit.position.y -= .0012
+    return
+  }
+  fruit.position.y += Math.max(0, lift - depth)
+  fruit.userData.contactShadow.visible = false
 }
 
 function createCandle() {
@@ -87,7 +141,8 @@ function placedDecorations(group) {
   const counts = {}
   for (const item of group?.children || []) {
     const { type, isDecoration } = item.userData
-    if (isDecoration) counts[type] = (counts[type] || 0) + 1
+    // 免费点缀不参与计分或扣库存。
+    if (isDecoration && !item.userData.freeAccent) counts[type] = (counts[type] || 0) + 1
   }
   return counts
 }
@@ -100,7 +155,7 @@ function rosetteUnderSpot(group, local, radius) {
     if (!item.userData.isRosette) continue
     const distance = Math.hypot(item.position.x - local.x, item.position.z - local.z)
     // 水平投影相交即可压花，不要求装饰落点正中花心。
-    if (distance < radius + ROSETTE_RADIUS && distance < bestDistance) {
+    if (distance < radius + flowerRadius(item) && distance < bestDistance) {
       best = item
       bestDistance = distance
     }
@@ -128,9 +183,15 @@ module.exports = {
     return hits[0]
   },
 
-  // 落点半径：挤花固定，装饰按品类。
+  onFlowerSize(e) {
+    const size = e.currentTarget.dataset.size
+    if (this.data.phase !== 'pipe' || !Object.keys(FLOWER_SIZES).includes(size)) return
+    if ((this.data.flowerSize || '中') !== size) this.setData({ flowerSize: size })
+  },
+
   spotRadius() {
-    if (this.data.phase === 'pipe') return .014
+    if (this.data.phase === 'pipe') return ROSETTE_RADIUS * flowerScale(this.data.flowerSize)
+    if (this.data.decoType === 'strawberry') return .019
     if (this.data.decoType === 'candle') return .006
     if (this.data.decoType === 'jam') return .025
     return this.data.phase === 'deco' && getItem(this.data.decoType)?.cat === 'deco' ? .026 : .018
@@ -140,13 +201,7 @@ module.exports = {
   spotBlockReason(local) {
     const radius = this.spotRadius()
     if (Math.hypot(local.x, local.z) > Math.min(.15, .157 - radius)) return 'OUT'
-    // Keep a narrow lane clear for either lettering style. Freeze its bearing at the first placement.
     if (this.wishBearing == null) this.wishBearing = -this.turntable.rotation.y
-    const lane = local.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.wishBearing)
-    // 文字宽 .128、插牌宽 .132；按较大占位加边距，并检查装饰圆盘与保留区相交。
-    const laneDx = Math.max(0, Math.abs(lane.x) - .074)
-    const laneDz = Math.max(0, Math.abs(lane.z) - .0275)
-    if (Math.hypot(laneDx, laneDz) < radius) return '这里要写字，挪开一点就好'
     const supportRosette = this.data.phase === 'deco'
       ? rosetteUnderSpot(this.decoGroup, local, radius)
       : null
@@ -155,7 +210,7 @@ module.exports = {
       const sameFlower = this.decoGroup.children.some(item => {
         if (!item.userData.isDecoration) return false
         if (item.userData.supportRosette) return item.userData.supportRosette === supportRosette.uuid
-        return Math.hypot(item.position.x - supportRosette.position.x, item.position.z - supportRosette.position.z) < ROSETTE_RADIUS + radius
+        return Math.hypot(item.position.x - supportRosette.position.x, item.position.z - supportRosette.position.z) < flowerRadius(supportRosette) + radius
       })
       if (sameFlower) return '这朵花上已经放了一件，试试旁边或撤销上一件'
     }
@@ -164,7 +219,7 @@ module.exports = {
       if (this.data.phase === 'deco' && item.userData.isRosette) {
         if (supportRosette) return false
         // 已离开花盘的落点不垫高；紧贴其他花的边缘仍提示拥挤。
-        return Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + ROSETTE_RADIUS + .006
+        return Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + flowerRadius(item) + .006
       }
       if (supportRosette && item.userData.isDecoration && item.userData.supportRosette) return false
       return Math.hypot(item.position.x - local.x, item.position.z - local.z) < radius + (item.userData.radius || .014)
@@ -180,8 +235,9 @@ module.exports = {
     for (const item of this.decoGroup.children) {
       if (!item.userData.isRosette) continue
       const edge = Math.hypot(item.position.x - local.x, item.position.z - local.z) - radius
-      if (edge >= ROSETTE_RADIUS) continue
-      const flowerHeight = edge <= 0 ? ROSETTE_HEIGHT : ROSETTE_HEIGHT * (1 - edge / ROSETTE_RADIUS)
+      const span = flowerRadius(item)
+      if (edge >= span) continue
+      const flowerHeight = ROSETTE_HEIGHT * (item.userData.flowerScale || 1) * (1 - Math.max(0, edge) / span)
       // 相邻射线落点高度可能不同，须计入花底的实际高度，避免压花装饰陷进花尖。
       const height = item.position.y - local.y + flowerHeight
       if (height > lift) lift = height
@@ -226,15 +282,13 @@ module.exports = {
   // 周围都挤满了才返回 'full'，由调用方停止连挤。
   finishingTouch(t, auto) {
     // 未选到已拥有的装饰时，不占用写字方向，也不产生位置反馈。
-    if (this.data.phase === 'deco' && !this.data.decoOptions.some(item =>
-      item.key === this.data.decoType && item.owned !== false)) return 'miss'
+    const option = this.data.phase === 'deco' && this.data.decoOptions.find(o => o.key === this.data.decoType && o.owned !== false)
+    if (this.data.phase === 'deco' && !option) return 'miss'
     const hit = this.finishingHit(t)
     if (!hit) return 'miss'
     let local = this.decoGroup.worldToLocal(hit.point.clone())
     if(this.data.phase==='deco' && this.data.decoType==='jam' && this.jamStroke){
       if(Math.hypot(local.x,local.z)>.124)return 'miss'
-      const lane=local.clone().applyAxisAngle(new THREE.Vector3(0,1,0),-this.wishBearing)
-      if(Math.abs(lane.x)<.098 && Math.abs(lane.z)<.051)return 'miss'
       if(this.extendJam(this.decoGroup,local))return 'placed'
     }
     const reason = this.spotBlockReason(local)
@@ -253,7 +307,9 @@ module.exports = {
     if (phase === 'pipe') {
       const rosette = createRosette(this.creamColorValue || 0xfff6e8)
       rosette.userData.isRosette = true
-      rosette.userData.radius = .014
+      // 档位随花保存，动画中途切换也不变。
+      rosette.userData.flowerScale = flowerScale(this.data.flowerSize)
+      rosette.userData.radius = this.spotRadius()
       rosette.position.set(local.x, local.y + .0006, local.z)
       rosette.visible = false
       this.decoGroup.add(rosette)
@@ -276,16 +332,22 @@ module.exports = {
       }
       const radius = this.spotRadius()
       const supportRosette = rosetteUnderSpot(this.decoGroup, local, radius)
+      item.userData.freeAccent = !!option.freeAccent
+      // 当前切面草莓倾斜后，最低果肉顶点高于包围盒底面 4.96 mm。
+      if (this.data.decoType === 'strawberry') item.children[0].position.y -= .00496
       item.userData.type = this.data.decoType
       item.userData.isDecoration = true
       item.userData.radius = radius
       if (supportRosette) item.userData.supportRosette = supportRosette.uuid
       item.position.copy(local)
-      // 压在奶油花上就垫到花顶，不穿模
-      item.position.y = local.y - .0012 + this.rosetteSupport(local, radius)
+      const depth = FRUIT_DEPTH[item.userData.type]
+      if (supportRosette && depth) {
+        seatFruit(item, supportRosette, this.decoGroup.children, depth)
+      } else {
+        item.position.y = local.y - (option.freeAccent ? 0 : .0012) + this.rosetteSupport(local, radius)
+      }
       this.decoGroup.add(item)
       if(this.data.decoType==='jam')this.jamStroke=item
-      else if (fillingItems(getApp().globalData.save || {}).some(option => option.key === this.data.decoType)) this.dropFruit(item)
       this.setData({ decoCount: this.data.decoCount + 1 })
       return 'placed'
     }
@@ -331,9 +393,10 @@ module.exports = {
     for (let i = list.length - 1; i >= 0; i--) {
       const { rosette, point, start, counted } = list[i]
       const elapsed = now - start
+      const scale = rosette.userData.flowerScale || 1
       if (elapsed >= ROSETTE_DURATION) {
         rosette.visible = true
-        rosette.scale.set(1, 1, 1)
+        rosette.scale.setScalar(scale)
         if (!counted) {
           this._pendingRosettes = (this._pendingRosettes || 0) + 1
         }
@@ -342,7 +405,7 @@ module.exports = {
       }
       const grow = THREE.MathUtils.clamp((elapsed - 180) / 530, 0, 1)
       rosette.visible = grow > 0
-      rosette.scale.set(.3 + .7 * grow, Math.max(.025, grow), .3 + .7 * grow)
+      rosette.scale.set(.3 + .7 * grow, Math.max(.025, grow), .3 + .7 * grow).multiplyScalar(scale)
       latest = { rosette, point, start, elapsed, grow }
     }
     // 袋子跟随最新一朵；全部播完后收起。
@@ -371,7 +434,7 @@ module.exports = {
     setBagPressure(this.bag, squeeze)
     this.bag.position.copy(point)
       .addScaledVector(SQUEEZE_DIRECTION, -(NOZZLE_LENGTH + .105 * approach + .145 * lift))
-    this.bag.position.y += .002 + .017 * grow
+    this.bag.position.y += .002 + .017 * grow * (latest.rosette.userData.flowerScale || 1)
     // N5 净空保险：袋身任何部分都不得进入奶油面（正常姿态下不会触发）
     liftBagAboveSurface(this.bag, point, TOP_NORMAL)
   },
@@ -399,6 +462,10 @@ module.exports = {
     if (this.data.phase !== 'deco') return
     const item = this.decoGroup.children.slice().reverse().find(child => child.userData.isDecoration)
     if (!item) return
+    if (item.userData.supportRosette && FRUIT_DEPTH[item.userData.type]) {
+      const flower = this.decoGroup.children.find(child => child.uuid === item.userData.supportRosette)
+      if (flower) resetFlower(flower)
+    }
     this.fruitDrops = (this.fruitDrops || []).filter(drop => drop.mesh !== item)
     this.decoGroup.remove(item)
     disposeScene(item)
@@ -490,11 +557,12 @@ module.exports = {
       ctx.clearRect(0, 0, width, height)
       if (!this.wishPlane) {
         this.wishPlane = new THREE.Mesh(new THREE.PlaneGeometry(.128,.035),
-          new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false}))
+          new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthTest:false,depthWrite:false}))
         this.wishPlane.material.map.colorSpace = THREE.SRGBColorSpace
         this.chocolateBoard = new THREE.Mesh(new THREE.BoxGeometry(.132,.036,.007),
           new THREE.MeshStandardMaterial({color:0x513021,roughness:.46}))
         this.wishMount = new THREE.Group()
+        this.wishMount.renderOrder = 10
         this.wishMount.add(this.chocolateBoard,this.wishPlane)
         this.cake.add(this.wishMount)
       }
@@ -504,6 +572,9 @@ module.exports = {
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       relief(ctx, this.wishPlane, text, inkColor, style)
+      const lettering = this.wishPlane.getObjectByName('wish-relief')
+      lettering.renderOrder = 1
+      Object.assign(lettering.material, { transparent: true, depthTest: false, depthWrite: false })
       if (plaque) {
         const gradient = ctx.createLinearGradient(0, 0, 0, height)
         gradient.addColorStop(0, auto.top)

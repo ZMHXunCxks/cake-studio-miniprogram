@@ -305,6 +305,17 @@ module.exports = {
     ]
   },
 
+  coatForOrder(order = this.data.order) {
+    const title = order?.title || ''
+    const flavor = title && title !== '定制蛋糕' ? title : (order?.fillings || []).map(item => item.key).join(' ')
+    const key = /巧克力|可可|chocolate/.test(flavor) ? 'noir'
+      : /抹茶|matcha/.test(flavor) ? 'matcha'
+      : /芒果|mango/.test(flavor) ? 'mango'
+      : /莓|蜜桃|berry|peach/.test(flavor) ? 'pink'
+      : /奥利奥|oreo/.test(flavor) ? 'cocoa' : 'white'
+    return CREAM_COLORS.find(color => color.key === key)
+  },
+
   beginPipeStage(phase = this.data.phase) {
     // advancePhase 淡出期间 data.phase 仍是旧层，初始化必须使用即将进入的目标。
     const targets = this.currentTargets(phase)
@@ -327,7 +338,8 @@ module.exports = {
     })
     this.covered = {}
     this._lastSpreadUi = 0
-    this.setData({ spreadProgress: 0, appliedCream:'', reworking:false, materialNote:'', viewMode: false })
+    const creamColor = phase === 'coatPipe' ? this.coatForOrder().key : this.data.creamColor
+    this.setData({ creamColor, spreadProgress: 0, appliedCream:'', reworking:false, materialNote:'', viewMode: false })
     if (phase === 'fill1Pipe' || phase === 'fill2Pipe' || phase === 'coatPipe') this.parkAssemblyBag()
   },
 
@@ -378,14 +390,13 @@ module.exports = {
   paintCream(hit, target, mode) {
     if (!hit.uv || this.data.reworking) return
     if (mode === 'pipe' && !this.data.appliedCream) {
-      const color = CREAM_COLORS.find(c => c.key === this.data.creamColor)
+      const color = this.data.phase === 'coatPipe' ? this.coatForOrder() : CREAM_COLORS.find(c => c.key === this.data.creamColor)
       this.currentTargets().forEach(t => {
         t.smooth.material.color.set(color.value)
         t.ridge.material.color.set(color.value)
       })
       this.creamColorValue = color.value
-      const wrong = this.data.order && color.key !== this.data.order.cream
-      this.setData({appliedCream: color.key, materialNote: wrong ? '这层用了'+color.name+'，订单需要'+this.data.order.creamName+'。请刮净重挤。' : '本层已挤入'+color.name})
+      this.setData({creamColor: color.key, appliedCream: color.key, materialNote: '本层已挤入'+color.name})
     }
 
     // 每笔先更新蒙版，侧壁跨接缝时在另一端补画。
@@ -488,7 +499,8 @@ module.exports = {
       : discCoverage
 
     // 实际覆盖率立即生效。界面最多每半秒刷新一次，停笔后由渲染循环补齐末值。
-    const progress = meter.progress = Math.min(100, Math.round(coverage * 100))
+    const percent = coverage * 100
+    const progress = meter.progress = Math.min(100, this.data.phase === 'coatPipe' ? Math.floor(percent) : Math.round(percent))
     const now = Date.now()
     meter.pending = progress !== this.data.spreadProgress
     if (meter.pending && now - (this._lastSpreadUi || 0) >= 500) {
@@ -538,11 +550,16 @@ module.exports = {
   onPipeDone() {
     if (PIPE_PHASES.indexOf(this.data.phase) < 0 || this.data.reworking || this.data.layerBusy) return
     const meter = this._coverage
+    const isCoat = this.data.phase === 'coatPipe'
     const actual = meter && meter.cells === this.covered && meter.phase === this.data.phase
-      ? meter.progress : this.data.spreadProgress
+      ? meter.progress : (isCoat ? 0 : this.data.spreadProgress)
     if (actual < 80) {
       wx.showToast({ title: '奶油还没挤满，覆盖到 80% 再抹平', icon: 'none' })
       return
+    }
+    if (isCoat) {
+      this.fillMask('discRidge')
+      this.fillMask('sideRidge')
     }
     const next = this.data.phase.replace('Pipe', 'Spread')
     this.creamLayers = this.creamLayers || {}

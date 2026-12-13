@@ -75,19 +75,20 @@
   <view class="hud order-line" wx:if="{{!error && order && phase !== 'result'}}" bindtap="onOpenOrder">
     <view class="paper-pin"></view>
     <view class="ticket-top"><text class="ticket-label">{{order.title}}</text><text class="ticket-more">看整张单子 ›</text></view>
-    <view class="ticket-summary">奶油自由配色 · {{order.fillingText}}</view>
+    <view class="ticket-summary">外层{{coatName}} · {{order.fillingText}}</view>
     <view class="ticket-bottom"><text>写「{{order.wish}}」</text><text>{{order.quote}} 金币</text></view>
   </view>
 
   <view class="hud hud-tip" wx:if="{{!error && !admireMode}}">
     <text wx:if="{{!decorPanelOpen && (phase==='weigh'||phase==='separate'||phase==='yolkMix'||phase==='whip'||phase==='foldReady'||phase==='fold')}}" class="prep-tag">备料 {{subStep}}/5 · </text>
     <text wx:if="{{debugLine}}" class="debug-text">{{debugLine}}</text>
-    <text wx:else>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '拖到上方墙签换墙，松手保存' : '拖动画框改位置；拖动空白处转视角') : tip)}}</text>
+    <text wx:else>{{layerBusy ? '正在盖上蛋糕片，请稍候…' : (decorPanelOpen ? (decorPlacementKey ? '拖到左右边缘转镜头，松手保存' : '拖动画框改位置；拖动空白处转视角') : tip)}}</text>
   </view>
 
-  <view class="hud op-panel" wx:if="{{decorPanelOpen && !viewPanelOpen && !error && ready}}">
+  <view class="hud op-panel decor-panel" wx:if="{{decorPanelOpen && !viewPanelOpen && !error && ready}}">
+    <view class="decor-paper">
     <view class="panel-heading">
-      <text class="panel-title">背景装饰</text>
+      <view class="panel-title"><text class="decor-star" aria-hidden="true">✦</text>背景装饰</view>
       <view class="mini-btn decor-middle {{decorMiddleView ? 'op-active' : ''}}" bindtap="onToggleDecorMiddleView">{{decorMiddleView ? '返回原视角' : '全局中间视角'}}</view>
       <view class="mini-btn primary panel-close" bindtap="onResetView">完成</view>
     </view>
@@ -101,7 +102,8 @@
     </view>
     </view></scroll-view>
     <view wx:if="{{!environmentOptions.length}}" class="op-note">商城购买的店铺布置会出现在这里。</view>
-    <view class="mini-btn shop-link" bindtap="onGoShop">去商城</view>
+    <view class="mini-btn shop-link" bindtap="onGoShop">去商城挑选装饰<text class="shop-arrow" aria-hidden="true"></text></view>
+    </view>
   </view>
 
   <view class="hud op-panel {{pendingMaterial ? 'choosing-purchase' : ''}}" wx:if="{{!decorPanelOpen && !viewPanelOpen && !error && ready && !admireMode}}">
@@ -127,13 +129,16 @@
       </view>
 
       <!-- R1：读数区始终显示重量（克）。鸡蛋按 50g/枚折算；达标/超差用颜色区分 -->
-      <view class="weigh-meter {{liveScale ? 'drawing' : ''}}">
-      <view class="scale-read {{feedbackCls}}">
-        {{scaleWeight}}<text class="unit">g</text>
-        <text class="target">/ 目标 {{scaleTargetGrams}}g</text>
-        <text wx:if="{{scaleIsEgg}}" class="egg-note">（{{currentTarget}} 枚 × 50g）</text>
-      </view>
-      <view class="fb fb-{{feedbackCls}}">{{feedbackText}}</view>
+      <view class="weigh-meter">
+        <block wx:if="{{!liveScale}}">
+          <view class="scale-read {{feedbackCls}}">
+            {{scaleWeight}}<text class="unit">g</text>
+            <text class="target">/ 目标 {{scaleTargetGrams}}g</text>
+            <text wx:if="{{scaleIsEgg}}" class="egg-note">（{{currentTarget}} 枚 × 50g）</text>
+          </view>
+          <view class="fb fb-{{feedbackCls}}">{{feedbackText}}</view>
+        </block>
+        <view wx:else style="height:{{scaleHeight}}px"></view>
         <canvas type="2d" id="weigh-live" class="weigh-live"></canvas>
       </view>
 
@@ -211,7 +216,7 @@
     </block>
 
     <block wx:if="{{phase === 'fill1Pipe' || phase === 'fill2Pipe' || phase === 'coatPipe'}}">
-      <view class="panel-title">{{phase === 'coatPipe' ? '外层奶油' : (phase === 'fill1Pipe' ? '第一层夹心' : '第二层夹心')}}</view>
+      <view class="panel-title">{{phase === 'coatPipe' ? '外层奶油 · ' + coatName : (phase === 'fill1Pipe' ? '第一层夹心' : '第二层夹心')}}</view>
       <view class="stir-text">挤奶油覆盖 {{spreadProgress}}%（80% 可抹平）</view>
       <view class="track"><view class="fill" style="width: {{spreadProgress}}%;"></view></view>
       <view class="speed-row">
@@ -233,9 +238,9 @@
         <view class="mini-btn" bindtap="onToggleViewMode">{{viewMode ? '返回操作' : '转动视角'}}</view>
         <view class="mini-btn primary" bindtap="onPipeDone">挤好了，去抹平</view>
       </view>
-      <view wx:if="{{appliedCream}}" class="material-note">{{reworking ? materialNote : "本层可直接点选换色"}}</view>
+      <view wx:if="{{appliedCream}}" class="material-note">{{reworking || phase === 'coatPipe' ? materialNote : '本层可直接点选换色'}}</view>
       <view wx:if="{{appliedCream}}" class="mini-btn clear-btn" bindtap="onClearCream">{{reworking ? '正在刮除…' : '刮净本层奶油'}}</view>
-      <scroll-view scroll-x class="color-row">
+      <scroll-view wx:if="{{phase !== 'coatPipe'}}" scroll-x class="color-row">
         <view
           wx:for="{{creamColors}}"
           wx:key="key"
@@ -292,9 +297,16 @@
     </block>
 
     <block wx:if="{{phase === 'pipe'}}">
-      <view class="stir-text">挤奶油花 {{rosetteCount}} 朵（按订单数量）</view>
+      <view class="nozzle-row">
+        <view class="nozzle-label">花嘴大小<text>已挤 {{rosetteCount}} 朵 / 需 {{order.rosettes}} 朵</text></view>
+        <view class="nozzle-choices">
+          <view wx:for="{{['小','中','大']}}" wx:key="*this" class="nozzle-size {{(flowerSize || '中') === item ? 'chosen' : ''}}" data-size="{{item}}" aria-role="button" aria-label="{{item}}号奶油花" bindtap="onFlowerSize">
+            <view class="nozzle-dot dot-{{index}}"></view>{{item}}
+          </view>
+        </view>
+      </view>
       <view class="op-btn op-main {{pipeBusy ? 'op-disabled' : ''}}" bindtap="onFinishPipe">{{pipeBusy ? '正在挤花…' : '挤花完成，去装饰'}}</view>
-      <view class="op-note">点蛋糕挤花。正中留一小块写字，拖动空处可以转动视角。</view>
+      <view class="op-note">点蛋糕挤花，拖动空处可以转动视角。</view>
     </block>
 
     <block wx:if="{{phase === 'deco'}}">
@@ -356,15 +368,32 @@
     </block>
 
     <block wx:if="{{phase === 'result'}}">
-      <view class="result-heading"><view class="result-score">{{score}}<text class="result-unit">分</text></view><view class="result-stars">{{stars === 3 ? '★★★' : (stars === 2 ? '★★☆' : '★☆☆')}}</view><view class="result-reward">+{{coinsEarned}}<text>本单金币</text></view></view>
-      <view wx:if="{{starterBonus}}" class="starter-bonus">
-        <view>初始奖励 +{{starterBonus}} 金币</view>
-        <text>第一单已完成，奖励已到账。</text>
+      <view class="receipt">
+        <image class="receipt-cake" src="/images/order-cake.png" mode="aspectFit" aria-hidden="true"></image>
+        <view class="receipt-glint" aria-hidden="true">✦</view>
+        <view class="result-heading">
+          <view class="receipt-mark">
+            <view class="result-score">{{score}}<text class="result-unit">分</text></view>
+            <view class="result-stars" aria-label="{{stars}} 星">{{stars === 3 ? '★★★' : (stars === 2 ? '★★☆' : '★☆☆')}}</view>
+          </view>
+          <view class="result-reward">+{{coinsEarned}}<text>本单金币</text></view>
+        </view>
+        <view wx:if="{{starterBonus}}" class="starter-bonus">
+          <view>初始奖励 +{{starterBonus}} 金币</view>
+          <text>第一单已完成，奖励已到账。</text>
+        </view>
+        <view class="result-line level-up" wx:if="{{leveledUp}}">升级到 Lv.{{level}}！</view>
+        <view class="deduction-summary" wx:if="{{score !== 100}}">
+          <block wx:for="{{scoreDetails}}" wx:key="key">
+            <view wx:if="{{item.deduction}}" class="receipt-item">{{item.label}}<text>−{{item.deduction}}</text></view>
+          </block>
+        </view>
+        <view class="receipt-perfect" wx:else>{{deductionSummary}}</view>
+        <view class="score-link" bindtap="onOpenScore" aria-role="button" aria-label="查看评分与扣分原因" hover-class="receipt-pressed">
+          <view class="receipt-total">累计 {{totalCoins}} 金币<text>已计入店铺评分</text></view>
+          <view class="receipt-more">评分详情<text class="receipt-arrow"></text></view>
+        </view>
       </view>
-      <view class="result-line">累计 {{totalCoins}} 金币 · 已计入店铺评分</view>
-      <view class="result-line level-up" wx:if="{{leveledUp}}">升级到 Lv.{{level}}！</view>
-      <view class="deduction-summary">{{deductionSummary}}</view>
-      <view class="score-link" bindtap="onOpenScore">查看评分与扣分原因 ›</view>
       <view class="op-btn op-main" bindtap="onNextOrder">再接一单</view>
       <view class="mini-btn shop-link" bindtap="onGoShop">去商城</view>
     </block>
@@ -406,7 +435,7 @@
       <view class="sheet-heading"><text>蛋糕订做单</text><view class="sheet-close" aria-role="button" aria-label="关闭便签" bindtap="onCloseSheet">×</view></view>
       <scroll-view scroll-y class="paper-scroll">
         <view class="order-detail-title">{{order.title}}</view>
-        <view class="order-detail-row"><text>奶油</text><view>每层颜色自由选择</view></view>
+        <view class="order-detail-row"><text>奶油</text><view>前两层自由配色，外层用{{coatName}}，顶面和侧面合计覆盖 80% 可抹平</view></view>
         <view class="order-detail-row"><text>夹心</text><view>{{order.fillingText}}</view></view>
         <view class="order-detail-row"><text>奶油花</text><view>{{order.rosettes}} 朵</view></view>
         <view class="order-detail-row"><text>顶饰</text><view>{{order.decorationText}}</view></view>

@@ -218,8 +218,8 @@ function pourFeedback(item) {
     return diff < 0 ? { text: '还差 ' + (-diff) + ' 枚', cls: 'warn' } : { text: '多了 ' + diff + ' 枚', cls: 'bad' }
   }
   if (Math.abs(diff) <= item.tol) return { text: '刚刚好', cls: 'ok' }
-  if (diff < 0) return { text: '还差一点（差 ' + Math.round(-diff) + 'g）', cls: 'warn' }
-  return { text: '倒多了（多 ' + Math.round(diff) + 'g）', cls: 'bad' }
+  if (diff < 0) return { text: '还没到，继续倒', cls: 'warn' }
+  return { text: '倒多了，请重称', cls: 'bad' }
 }
 
 Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
@@ -244,6 +244,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     feedbackText: '还没开始倒',
     feedbackCls: '',
     pouring: false,
+    liveScale: false,
+    scaleHeight: 0,
     eggsLeft: 4,
     stirProgress: 0,
     whipStage: '',
@@ -775,6 +777,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.setData({ spreadProgress: meter.progress })
     }
     if (this.pourTimer && this._scale && this._pourClock) this.paintScale(this._pourClock.item, Date.now())
+    if (this.data.decorPanelOpen) this.syncFacingWall()
     this.contactShadows?.update(this.camera)
     this.webglRenderer.render(this.scene, this.camera)
 
@@ -792,7 +795,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
         this._lastFps = fps
         this._lastTri = triangles
         // 搅动时统计照常，读数并入下一次进度刷新，避免另开 UI 消息。
-        const busy = this.pourTimer || this.bakeTimer || this.data.pipeBusy ||
+        const busy = this.data.decorPanelOpen || this.pourTimer || this.bakeTimer || this.data.pipeBusy ||
           now - (this._lastSpreadUi || 0) < 1000 || now - (this._pourEnded || 0) < 1000 ||
           now - (this._lastStirAt || 0) < 1000
         if (!busy) this.setData({ fps, triangles })
@@ -898,17 +901,19 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.scale(ratio, ratio)
-      this._scale = { canvas, ctx, width: rect.width, height: rect.height }
-      this.paintScale(item, Date.now())
-      this.setData({ pouring: true, liveScale: true })
+      this.setData({ pouring: true, liveScale: true, scaleHeight: rect.height }, () => {
+        if (this._disposed || this._pourClock !== clock) return
+        this._scale = { canvas, ctx, width: rect.width, height: rect.height }
+        this.paintScale(item, Date.now())
+      })
     })
   },
 
-  paintScale(item, now, final) {
+  paintScale(item, now) {
     const meter = this._scale
     if (!meter || !item) return
     const flowing = item.key !== 'flour' || this.flourMotion?.t === 1
-    const ms = final || !flowing ? 0 : clamp(now - this._pourClock.last, 0, 100)
+    const ms = flowing ? clamp(now - this._pourClock.last, 0, 100) : 0
     const value = Math.min(item.target * 2, item.poured + item.rate * ms / 1000)
     const grams = Math.round(value * 10) / 10
     if (grams === meter.grams && item.key === meter.key) return
@@ -978,7 +983,11 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
     if (!this._pourClock && !this.data.pouring) return
     const item = this.currentItem()
-    this.paintScale(item, Date.now(), true)
+    if (this._scale) {
+      const { ctx, width, height } = this._scale
+      ctx.clearRect(0, 0, width, height)
+      this._scale = null
+    }
     this._pourClock = null
     this._pourEnded = Date.now()
     this.syncWeighPanel(item, { pouring: false, liveScale: false })
@@ -1149,6 +1158,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
     }
     this.camera.updateMatrixWorld()
+    if (this.gesture?.edgeSpeed) this.advanceDecorDrag(now)
   },
 
   dragCamera(dx, dy) {
@@ -2684,7 +2694,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }
 
     if (['pipe','deco','write'].includes(phase)) {
-      const color = validColor(cp.creamLayers && cp.creamLayers.coat) || creamChoices[0]
+      const color = this.coatForOrder()
       this.creamLayers.coat = color.key
       this.styleCream(color)
       this.creamColorValue = color.value
@@ -3255,6 +3265,20 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.buildOptions()
   },
 
+  // 相机局部 Z 轴的水平主分量决定墙面。
+  syncFacingWall() {
+    const q = this.camera.quaternion
+    const x = 2 * (q.x * q.z + q.w * q.y)
+    const z = 1 - 2 * (q.x * q.x + q.y * q.y)
+    if (Math.abs(x) + Math.abs(z) < 1e-5) return
+    const wallIndex = Math.abs(x) > Math.abs(z) ? (x > 0 ? 1 : 3) : (z > 0 ? 2 : 4)
+    if (this.data.wallIndex === wallIndex) return
+    const now = Date.now()
+    if (now - (this._wallHighlightAt || 0) < 501) return
+    this._wallHighlightAt = now
+    this.setData({ wallIndex })
+  },
+
   onOpenDecor() {
     if (!this.data.ready) return
     if (this.data.pendingMaterial) this.onCancelPurchase()
@@ -3335,7 +3359,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const saved = this.decorDragFrame
     if (saved) { saved.frame.position.copy(saved.position); saved.frame.quaternion.copy(saved.quaternion) }
     this.decorDragFrame = this.decorDragPoint = null
-    this.decorPanAt = null
   },
 
   onWallTab(e) {
@@ -3350,22 +3373,53 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     this.decorDragPoint=point
     this.placeDecorAt()
   },
-  advanceDecorDrag() {
-    if(this.gesture?.kind==='decorPlace' && this.gesture.last)this.previewDecorAt(this.gesture.last)
+  advanceDecorDrag(now = Date.now()) {
+    const drag = this.gesture
+    if (drag?.kind !== 'decorPlace' || !drag.last || !this.data.decorPanelOpen || !this.decorDragFrame) return
+    const { x, y } = drag.last
+    const edge = Math.min(48, this.width * .12)
+    const distance = Math.min(x, this.width - x)
+    const speed = y >= 0 && y <= this.height && distance < edge
+      ? Math.sign(x - this.width / 2) * clamp(1 - distance / edge, 0, 1) * 1.35 : 0
+    if (speed) {
+      const elapsed = drag.edgeSpeed ? clamp(now - drag.panAt, 0, 50) : 0
+      this.yaw = THREE.MathUtils.euclideanModulo(this.yaw - speed * elapsed / 1000 + Math.PI, Math.PI * 2) - Math.PI
+      this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+      this.camera.updateMatrixWorld()
+    }
+    drag.edgeSpeed = speed
+    drag.panAt = now
+    this.previewDecorAt(speed ? { x: clamp(x, 0, this.width), y } : drag.last)
   },
   decorWallPoint(t) {
     const key = this.data.decorPlacementKey
     if (!key) return null
     const found = wallPointFromTouch(THREE, this, t)
     if (!found) return null
-    return legal(THREE,this,key,found.point,getApp().globalData.save?.artPositions||{},found.center) ? found.point : null
+    const positions = getApp().globalData.save?.artPositions || {}
+    const drag = this.gesture
+    const entering = drag?.edgeSpeed && drag.edgeWall !== found.wallId && this.decorDragPoint?.wallId !== found.wallId
+    if (drag?.edgeSpeed) drag.edgeWall = found.wallId
+    if (legal(THREE, this, key, found.point, positions, found.center)) return found.point
+    if (!entering) return null
+    const start = clamp(found.point.x, -1.7, 1.7)
+    for (let step = 0; step <= 36; step++) {
+      const offset = Math.ceil(step / 2) * (step % 2 ? -.2 : .2)
+      for (const height of [found.point.y, 1.36, 2.3, .55]) {
+        const candidate = { wallId: found.wallId, x: start + offset, y: height }
+        if (legal(THREE, this, key, candidate, positions)) return candidate
+      }
+    }
+    return null
   },
   previewDecorAt(t) {
     const frame = this.decorDragFrame?.frame
     const wall=this.gesture?.last && tabAt(this,t)
     const point=wall ? across(THREE,this,this.data.decorPlacementKey,wall,getApp().globalData.save?.artPositions||{},false)
+      : this.gesture?.edgeSpeed ? this.decorWallPoint(t)
       : slideAlongWall(this,t,this.gesture?.last && frame,this.decorWallPoint) ||
         (this.gesture?.last ? escapeOverlap(THREE,this,this.data.decorPlacementKey,t,getApp().globalData.save?.artPositions||{},this.decorDragFrame) : null)
+    if (!point && this.gesture?.edgeSpeed) return this.decorDragPoint
     this.decorDragPoint = point
     if (point && frame) {
       const pose = artTransform(this.data.decorPlacementKey, { [this.data.decorPlacementKey]: point })
@@ -3458,9 +3512,14 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const allFillings = fillingItems(save)
     const fillingOptions = order.fillings.map(item => ({ ...item, quantity: getItem(item.key)?.cat === 'filling' ? stockCount(save, item.key) : null, price: getItem(item.key)?.price || 0, owned: allFillings.some(product => product.key === item.key) }))
     const decoOptions = order.decorations.map(item => ({ ...item, price: getItem(item.key)?.price || 0, owned: item.key === 'candle' || allFillings.some(product => product.key === item.key) || (getItem(item.key)?.cat !== 'filling' && (save.owned || []).includes(item.key)) }))
+    for (const fruit of BASE_FRUITS) {
+      if (!decoOptions.some(item => item.key === fruit.key)) {
+        decoOptions.push({ ...fruit, owned: true, freeAccent: true })
+      }
+    }
     const missing = orders.missingItems(order, save)
     this.setData({
-      order, fillingOptions, decoOptions, creamColors: creamChoices,
+      order, fillingOptions, decoOptions, creamColors: creamChoices, coatName: this.coatForOrder(order).name,
       fruitType: fillingOptions.find(item => item.key === this.data.fruitType && item.owned)?.key || fillingOptions.find(item => item.owned)?.key || '',
       decoType: decoOptions.find(item => item.key === this.data.decoType && item.owned)?.key || decoOptions.find(item => item.owned)?.key || '',
       missingCost: missing.reduce((sum, item) => sum + item.price, 0),
@@ -3471,7 +3530,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   onSelectCreamColor(e) {
     const key = e.currentTarget.dataset.key
     const color = creamChoices.find((c) => c.key === key)
-    if (!color || !this.data.phase.endsWith('Pipe') || this.data.reworking) return
+    if (!color || !['fill1Pipe', 'fill2Pipe'].includes(this.data.phase) || this.data.reworking) return
     // 只更新当前层材质，不重置已完成的覆盖范围。
     if (this.data.appliedCream) {
       for (const target of this.currentTargets()) {
