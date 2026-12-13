@@ -222,6 +222,27 @@ function pourFeedback(item) {
   return { text: '倒多了，请重称', cls: 'bad' }
 }
 
+function weighPanelData(item) {
+  const fb = pourFeedback(item)
+  const gramsPerUnit = item.unit === '枚' ? EGG_GRAMS : 1
+  return {
+    currentTarget: item.target,
+    currentUnit: item.unit,
+    currentConfirmed: item.confirmed,
+    scaleWeight: Math.round(item.poured * gramsPerUnit),
+    scaleTargetGrams: Math.round(item.target * gramsPerUnit * 10) / 10,
+    scaleIsEgg: item.unit === '枚',
+    feedbackText: fb.text,
+    feedbackCls: fb.cls
+  }
+}
+
+function freshWeighState() {
+  const recipe = freshRecipe()
+  const flour = recipe.find(item => item.key === 'flour')
+  return { recipe, currentKey: flour.key, ...weighPanelData(flour) }
+}
+
 Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   data: {
     fps: '--',
@@ -235,17 +256,9 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     stages: buildStages('weigh'),
     phase: 'weigh',
     subStep: 1,
-    recipe: freshRecipe(),
-    currentKey: 'flour',
-    currentTarget: 120,
-    currentUnit: 'g',
-    currentConfirmed: false,
-    scaleWeight: 0,
-    feedbackText: '还没开始倒',
-    feedbackCls: '',
+    ...freshWeighState(),
     pouring: false,
     liveScale: false,
-    scaleHeight: 0,
     eggsLeft: 4,
     stirProgress: 0,
     whipStage: '',
@@ -865,20 +878,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   },
 
   syncWeighPanel(item, extra) {
-    const fb = pourFeedback(item)
-    // R1：读数区始终显示重量（克）。鸡蛋按 EGG_GRAMS 折算，避免「枚」这种非重量读数。
-    const grams = item.unit === '枚' ? item.poured * EGG_GRAMS : item.poured
-    const targetGrams = item.unit === '枚' ? item.target * EGG_GRAMS : item.target
-    this.setData(Object.assign({
-      currentTarget: item.target,
-      currentUnit: item.unit,
-      currentConfirmed: item.confirmed,
-      scaleWeight: Math.round(grams * 10) / 10,
-      scaleTargetGrams: Math.round(targetGrams * 10) / 10,
-      scaleIsEgg: item.unit === '枚',
-      feedbackText: fb.text,
-      feedbackCls: fb.cls
-    }, extra || {}))
+    this.setData(Object.assign(weighPanelData(item), extra || {}))
   },
 
   onSelectIngredient(e) {
@@ -891,19 +891,27 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
   // 显示层仅外推当前 100 ms 内的流量。结算仍只读取定时器写入的 poured。
   prepareScale(item, clock) {
     if (typeof wx === 'undefined' || !wx.createSelectorQuery) return
-    wx.createSelectorQuery().in(this).select('#weigh-live').fields({ node: true, size: true }).exec(rows => {
+    const query = wx.createSelectorQuery().in(this)
+    query.select('#weigh-live').fields({ node: true, size: true, rect: true })
+    query.select('.scale-grams').fields({ rect: true, size: true, computedStyle: ['fontSize'] })
+    query.exec(rows => {
       if (this._disposed || this._pourClock !== clock) return
       const rect = rows && rows[0]
       if (!rect || !rect.node || !rect.width || !rect.height) return
+      const label = rows[1]
+      if (!label || !label.height) return
+      const fontSize = parseFloat(label.fontSize) || label.height / 1.2
+      const numberX = label.left - rect.left
+      const numberY = label.top - rect.top + label.height / 2
       const canvas = rect.node, ratio = Math.min(2, this.dpr || 1)
       canvas.width = Math.round(rect.width * ratio)
       canvas.height = Math.round(rect.height * ratio)
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.scale(ratio, ratio)
-      this.setData({ pouring: true, liveScale: true, scaleHeight: rect.height }, () => {
+      this.setData({ pouring: true, liveScale: true }, () => {
         if (this._disposed || this._pourClock !== clock) return
-        this._scale = { canvas, ctx, width: rect.width, height: rect.height }
+        this._scale = { canvas, ctx, width: rect.width, height: rect.height, fontSize, numberX, numberY }
         this.paintScale(item, Date.now())
       })
     })
@@ -915,8 +923,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const flowing = item.key !== 'flour' || this.flourMotion?.t === 1
     const ms = flowing ? clamp(now - this._pourClock.last, 0, 100) : 0
     const value = Math.min(item.target * 2, item.poured + item.rate * ms / 1000)
-    const grams = Math.round(value * 10) / 10
-    if (grams === meter.grams && item.key === meter.key) return
+    if (value === meter.value && item.key === meter.key) return
     const { ctx, width, height } = meter
     const fb = pourFeedback({ unit: 'g', target: item.target, tol: item.tol, poured: value })
     const color = fb.cls === 'bad' ? '#ffae93' : fb.cls === 'ok' ? '#b8e6ad' : '#edc47c'
@@ -924,12 +931,8 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     ctx.clearRect(0, 0, width, height)
     ctx.textBaseline = 'middle'
     ctx.fillStyle = color
-    ctx.font = 'bold ' + size + 'px sans-serif'
-    ctx.fillText(String(grams), 0, height * .32)
-    const x = ctx.measureText(String(grams)).width
-    ctx.font = 'bold ' + Math.round(size * .63) + 'px sans-serif'
-    ctx.fillStyle = '#f3dfbc'
-    ctx.fillText('g  / 目标 ' + item.target + 'g', x + 3, height * .36)
+    ctx.font = 'bold ' + meter.fontSize + 'px sans-serif'
+    ctx.fillText(String(Math.round(value)), meter.numberX, meter.numberY)
     ctx.font = Math.round(size * .55) + 'px sans-serif'
     ctx.fillStyle = color
     ctx.fillText(fb.text, 0, height * .8)
@@ -938,7 +941,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     ctx.fillRect(left, height * .76, w, 3)
     ctx.fillStyle = color
     ctx.fillRect(left, height * .76, w * Math.min(1, value / item.target), 3)
-    meter.grams = grams
+    meter.value = value
     meter.key = item.key
   },
 
@@ -1317,6 +1320,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     const patch = { recipe }
     if (next) {
       patch.currentKey = next.key
+      Object.assign(patch, weighPanelData(next))
       patch.tip = item.name + ' 已确认。接着称 ' + next.name
     } else {
       patch.phase = 'separate'
@@ -1325,7 +1329,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       patch.tip = '材料称好了。逐枚点「磕鸡蛋」，蛋清进蛋白碗，蛋黄进蛋黄糊碗'
     }
     this.advancePhase(patch)
-    if (next) this.syncWeighPanel(next)
   },
 
   // ---------- 分蛋 ----------
@@ -2934,9 +2937,7 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
       phase: 'weigh',
       subStep: 1,
       stages: buildStages('weigh'),
-      recipe: freshRecipe(),
-      currentKey: 'flour',
-      scaleWeight: 0,
+      ...freshWeighState(),
       eggsLeft: 4,
       stirProgress: 0,
       whipStage: '',
@@ -2958,7 +2959,6 @@ Page(Object.assign(require('./assembly.js'), require('./finishing.js'), {
     }, () => {
       if (hadViewPanel) this.resizeCanvas().catch(error => console.warn('重做后恢复画布尺寸失败', error))
     })
-    this.syncWeighPanel(this.currentItem())
     this.advancePhase({ phase: 'weigh' }, '蛋糕胚 · 圆形戚风')
   },
 

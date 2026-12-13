@@ -4,7 +4,7 @@ const storage = require('./core/storage.js')
 App({
   globalData: {
     save: null,
-    version: '0.4.8'
+    version: '1.4.0'
   },
 
   onLaunch() {

@@ -4,10 +4,10 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 仓库发行版 | [v1.3.1](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/tag/v1.3.1)，更新文档和下载入口 |
-| 产品回退点 | [v1.3.0 · 248b065](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/v1.3.0)，应用内 `0.4.8` |
+| 工程版本 | v1.4.0，应用内 1.4.0；发行状态以 GitHub Releases 为准 |
+| 上一发行版 | [v1.3.1 · 8156655](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/v1.3.1) |
 | 运行方式 | 微信普通小程序，`compileType=miniprogram`，源码在 `miniprogram/` |
-| 发布状态 | GitHub 私有仓库工程，未在微信正式发布 |
+| 发布状态 | GitHub 公开仓库工程，未在微信正式发布 |
 | 迁移状态 | 微信小游戏仍处于方案评估阶段，原项目继续用于小程序开发 |
 
 ### 当前验证与限制

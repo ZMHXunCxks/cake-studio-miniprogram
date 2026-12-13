@@ -130,15 +130,14 @@
 
       <!-- R1：读数区始终显示重量（克）。鸡蛋按 50g/枚折算；达标/超差用颜色区分 -->
       <view class="weigh-meter">
-        <block wx:if="{{!liveScale}}">
-          <view class="scale-read {{feedbackCls}}">
-            {{scaleWeight}}<text class="unit">g</text>
-            <text class="target">/ 目标 {{scaleTargetGrams}}g</text>
-            <text wx:if="{{scaleIsEgg}}" class="egg-note">（{{currentTarget}} 枚 × 50g）</text>
-          </view>
-          <view class="fb fb-{{feedbackCls}}">{{feedbackText}}</view>
-        </block>
-        <view wx:else style="height:{{scaleHeight}}px"></view>
+        <view class="scale-read {{feedbackCls}}">
+          <text wx:if="{{!liveScale}}" class="{{scaleIsEgg ? '' : 'scale-grams'}}">{{scaleWeight}}</text><text wx:else class="scale-grams" decode="{{true}}">&nbsp;</text><text class="unit">g</text>
+          <text class="target">/ 目标 {{scaleTargetGrams}}g</text>
+          <text wx:if="{{scaleIsEgg}}" class="egg-note">（{{currentTarget}} 枚 × 50g）</text>
+        </view>
+        <view class="fb fb-{{feedbackCls}}">
+          <text wx:if="{{!liveScale}}">{{feedbackText}}</text><text wx:else decode="{{true}}">&nbsp;</text>
+        </view>
         <canvas type="2d" id="weigh-live" class="weigh-live"></canvas>
       </view>
 

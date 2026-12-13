@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-13 · v1.4.0 小程序工程
+
+- 试摆页支持拖动挂画和换墙。
+- 称料显示整数，倒入时字号不变；修复首次直接倒入时目标克数偶发缺失。
+- 应用内版本为 1.4.0。离线专项检查已通过，整项目模拟器与真机待验。
+
+[下载 v1.4.0 工程](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/v1.4.0/cake-studio-v1.4.0.zip)
+
 ## 2026-12-13 · v1.3.1 仓库更新
 
 [下载可导入的微信小程序工程](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/v1.3.1/cake-studio-v1.3.1.zip) · [查看 v1.3.0 产品快照](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/v1.3.0)

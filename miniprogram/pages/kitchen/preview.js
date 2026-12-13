@@ -16,7 +16,8 @@ const { addPlant } = require('./core/plant-decor.js')
 const { unifyMaterials, attachShelfLabels } = require('./core/material-kit.js')
 const { colors: CREAM_COLORS, finishCream } = require('./core/cream-style.js')
 const { CATALOG, getItem } = require('../../core/catalog.js')
-const { ART_LAYOUT, artTransform, canPlaceArt } = require('../../core/decor-positions.js')
+const { ART_LAYOUT, artTransform } = require('../../core/decor-positions.js')
+const TRIAL_WALLS = ['left', 'back', 'right', 'front']
 const TAP_SLOP = 12
 Page({
   data: { ready: false, error: '', renderPaused: false, canvasWidth: '100%', canvasHeight: '100%', selected: {}, options: [], environment: false, count: 0, layer: false, cream: 'white', colors: CREAM_COLORS, placed: false, viewPreset: 'front', artMoving: false, artMovingKey: '' },
@@ -27,7 +28,8 @@ Page({
     this.baseEnv = { ...(getApp().globalData.save?.envOn || {}) }
     this.baseArtPositions = { ...(getApp().globalData.save?.artPositions || {}) }
     this.activeEnv = { ...this.baseEnv }
-    this.setData({ selected, environment: selected.cat === 'env', layer: selected.cat === 'filling', options: CATALOG.filter(item => item.cat === selected.cat) })
+    const movable = !!ART_LAYOUT[selected.key]
+    this.setData({ selected, movable, placed: movable, environment: selected.cat === 'env', layer: selected.cat === 'filling', options: CATALOG.filter(item => item.cat === selected.cat) })
   },
   onReady() { this.initPreview() },
   getCanvas(id) {
@@ -86,6 +88,7 @@ Page({
       this.configureCake()
       this.selectProduct(this.data.selected)
       this.renderPreview()
+      if (this.data.movable) this.controlsAt = Date.now()
       this.setData({ ready: true }, () => this.queueResize())
       this.startLoop()
     } catch (error) {
@@ -169,17 +172,39 @@ Page({
     this.surface = layer ? ctx.fillings[1].smooth : ctx.outer.top.smooth
     this.surfaceHeight = layer ? ctx.SLICE_H * 2 + .004 : .143
   },
+  setTrialControls(values) {
+    if (!this.data.movable && !values.movable && !this.pendingControls) {
+      return this.setData(values, values.selected ? () => this.queueResize() : undefined)
+    }
+    this.pendingControls = Object.assign(this.pendingControls || {}, values)
+    const wait = (this.controlsAt || 0) + 500 - Date.now()
+    if (wait <= 0 || values.movable === false) return this.flushTrialControls()
+    Object.assign(this.data, values)
+    if (!this.controlsTimer) this.controlsTimer = setTimeout(() => this.flushTrialControls(), wait)
+  },
+  flushTrialControls() {
+    clearTimeout(this.controlsTimer)
+    this.controlsTimer = null
+    if (!this.pendingControls || this._disposed || this._hidden) return
+    const values = this.pendingControls
+    this.pendingControls = null
+    this.controlsAt = Date.now()
+    this.setData(values, values.selected ? () => this.queueResize() : undefined)
+  },
   selectProduct(item) {
-    if (this.data.artMoving) this.cancelTrialArtDrag()
-    this.setData({ selected: item }, () => this.queueResize())
     if (item.cat === 'env') {
-      this.activeEnv = { ...this.baseEnv }
-      this.activeEnv[item.key] = true
+      this.artDragFrame = this.artDragPoint = null
+      this.activeEnv = { ...this.baseEnv, [item.key]: true }
+      if (this.data.ready || !this.data.movable) {
+        this.setTrialControls({ selected: item, placed: true, movable: !!ART_LAYOUT[item.key], artMoving: false, artMovingKey: '', wallIndex: 0, viewPreset: 'front' })
+      }
       this.refreshDecor()
-      this.setData({ placed: true })
-    } else if (this._sampleOnly || !this.trialGroup.children.length) {
-      this.onClear()
-      this.placeAt(0, 0, true)
+    } else {
+      this.setData({ selected: item }, () => this.queueResize())
+      if (this._sampleOnly || !this.trialGroup.children.length) {
+        this.onClear()
+        this.placeAt(0, 0, true)
+      }
     }
     this.onResetView()
   },
@@ -189,11 +214,14 @@ Page({
   },
   onResetView() {
     if (!this.context) return
-    if (this.data.artMoving) this.cancelTrialArtDrag()
+    this.artDragFrame = null
+    this.ignorePinch = false
     this.touchStart = this.touchLast = this.pinchStart = null
     this.zoom = 1
     if (this.data.environment) {
-      const view = decorView(THREE, this.data.selected.key, this.baseArtPositions)
+      const key = this.data.selected.key
+      const positions = this.artDragPoint ? { [key]: this.artDragPoint } : this.baseArtPositions
+      const view = decorView(THREE, key, positions)
       this.orbitTarget = view.target
       const offset = view.position.clone().sub(view.target)
       this.orbitDistance = offset.length()
@@ -202,7 +230,7 @@ Page({
     } else {
       this.yaw = 0; this.elevation = .75
     }
-    this.setData({ viewPreset: 'front' })
+    if (this.data.viewPreset !== 'front') this.setTrialControls({ viewPreset: 'front' })
     this.updateCamera()
     this.startLoop()
   },
@@ -220,13 +248,13 @@ Page({
       this.yaw = this.data.environment ? this.wallYaw : 0
       this.elevation = .6
     }
-    this.setData({ viewPreset: key })
+    this.setTrialControls({ viewPreset: key })
     this.updateCamera()
   },
   onZoom(e) {
     if (!this.data.ready) return
     this.zoom = THREE.MathUtils.clamp((this.zoom || 1) * (e.currentTarget.dataset.zoom === 'in' ? .88 : 1.14), .8, 1.6)
-    this.setData({ viewPreset: '' })
+    if (this.data.viewPreset) this.setTrialControls({ viewPreset: '' })
     this.updateCamera()
   },
   updateCamera(draw = true) {
@@ -247,11 +275,13 @@ Page({
   },
   onToggleArt() {
     if (!this.data.ready) return
-    if (this.data.artMoving) this.cancelTrialArtDrag()
+    const discardDraft = !!this.artDragPoint
+    this.artDragFrame = this.artDragPoint = null
     const key = this.data.selected.key
     this.activeEnv[key] = !this.activeEnv[key]
     this.refreshDecor()
-    this.setData({ placed: this.activeEnv[key] })
+    this.setTrialControls({ placed: this.activeEnv[key], artMoving: false, artMovingKey: '', wallIndex: 0 })
+    if (discardDraft) this.onResetView()
   },
   onLayer(e) {
     if (!this.data.ready) return
@@ -323,91 +353,123 @@ Page({
     if (!key) return null
     const found = wallPointFromTouch(THREE, this, t)
     if (!found) return null
-    if (!legal(THREE,this,key,found.point,this.baseArtPositions,found.center)) return null
-    return found.point
+    const drag = this.artDragFrame
+    const entering = drag?.edgeSpeed && drag.edgeWall !== found.wallId && this.artDragPoint?.wallId !== found.wallId
+    if (drag?.edgeSpeed) drag.edgeWall = found.wallId
+    if (legal(THREE, this, key, found.point, this.baseArtPositions, found.center)) return found.point
+    if (!entering) return null
+    const start = THREE.MathUtils.clamp(found.point.x, -1.7, 1.7)
+    for (let step = 0; step <= 36; step++) {
+      const offset = Math.ceil(step / 2) * (step % 2 ? -.2 : .2)
+      for (const height of [found.point.y, 1.36, 2.3, .55]) {
+        const candidate = { wallId: found.wallId, x: start + offset, y: height }
+        if (legal(THREE, this, key, candidate, this.baseArtPositions)) return candidate
+      }
+    }
+    return null
   },
-  previewTrialArtAt(t, draw = true) {
-    const wall=tabAt(this,t)
-    const point=wall ? across(THREE,this,this.data.artMovingKey,wall,this.baseArtPositions,true)
-      : slideAlongWall(this,t,this.artDragFrame?.frame,this.trialWallPoint) ||
-        escapeOverlap(THREE,this,this.data.artMovingKey,t,this.baseArtPositions,this.artDragFrame)
-    if(point){
-      const wallIndex=['left','back','right','front'].indexOf(point.wallId)+1
-      if(this.data.wallIndex!==wallIndex)this.setData({wallIndex})
+  advanceTrialArtDrag(now = Date.now()) {
+    const drag = this.artDragFrame
+    if (!drag?.last || this.ignorePinch) return
+    const { x, y } = drag.last
+    const edge = Math.min(48, this.width * .12)
+    const distance = Math.min(x, this.width - x)
+    const speed = y >= 0 && y <= this.height && distance < edge
+      ? Math.sign(x - this.width / 2) * THREE.MathUtils.clamp(1 - distance / edge, 0, 1) * 1.35 : 0
+    if (speed && drag.edgeSpeed) {
+      const elapsed = THREE.MathUtils.clamp(now - drag.panAt, 0, 50)
+      this.turnTrialCamera(speed * elapsed / 1000, 0)
     }
-    this.artDragPoint = point
-    const frame = this.artDragFrame?.frame
-    if (point && frame) {
-      const pose = artTransform(this.data.artMovingKey, { [this.data.artMovingKey]: point })
-      frame.position.fromArray(pose.position); frame.rotation.set(0, pose.yaw, 0)
-      if (draw) this.renderPreview()
-    }
-    return point
+    drag.edgeSpeed = speed
+    drag.panAt = now
+    this.previewTrialArtAt(speed ? { x: THREE.MathUtils.clamp(x, 0, this.width), y } : drag.last)
   },
-  beginTrialArtDrag(t,selectedOnly=false) {
-    if (!this.data.environment || !this.decorGroup) return false
-    this.scene.updateMatrixWorld(true); this.camera.updateMatrixWorld()
-    this.raycaster.setFromCamera(new THREE.Vector2(t.x / this.width * 2 - 1, 1 - t.y / this.height * 2), this.camera)
-    const frames = this.decorGroup.children.filter(o => ART_LAYOUT[o.name])
-    const hit = !selectedOnly && this.raycaster.intersectObjects(frames, true)[0]
-    let key = ''
-    for (let node = hit?.object; node && node !== this.decorGroup; node = node.parent) {
-      if (ART_LAYOUT[node.name]) { key = node.name; break }
-    }
-    if (!key && ART_LAYOUT[this.data.selected.key] && this.data.placed) key=this.data.selected.key
-    if (!key) return false
+  previewTrialArtAt(t, wall = tabAt(this, t)) {
+    const key = this.data.selected.key
     const frame = this.decorGroup.getObjectByName(key)
-    if(!frame)return false
-    this.artDragFrame={frame,position:frame.position.clone(),quaternion:frame.quaternion.clone(),
-      view:{orbitTarget:this.orbitTarget,wallYaw:this.wallYaw,yaw:this.yaw,elevation:this.elevation}}
-    this.artDragPoint = null
-    this.artPanAt = null
-    this.setData({ artMoving: true, artMovingKey: key,wallIndex:['left','back','right','front'].indexOf(this.baseArtPositions[key]?.wallId||'back')+1 })
+    if (!frame) return false
+    const point = wall ? across(THREE, this, key, wall, this.baseArtPositions, true)
+      : slideAlongWall(this, t, frame, this.trialWallPoint) ||
+        escapeOverlap(THREE, this, key, t, this.baseArtPositions, this.artDragFrame)
+    if (!point) return false
+    this.artDragPoint = point
+    const pose = artTransform(key, { [key]: point })
+    frame.position.fromArray(pose.position)
+    frame.rotation.set(0, pose.yaw, 0)
+    frame.userData.wallId = point.wallId
     return true
   },
-  cancelTrialArtDrag() {
-    const saved = this.artDragFrame
-    if (saved) {
-      saved.frame.position.copy(saved.position); saved.frame.quaternion.copy(saved.quaternion)
-      Object.assign(this,saved.view)
-      this.updateCamera(false)
+  beginTrialArtDrag(t) {
+    if (!this.data.movable || !this.data.placed) return false
+    const key = this.data.selected.key
+    const frame = this.decorGroup.getObjectByName(key)
+    if (!frame) return false
+    if (t) {
+      this.scene.updateMatrixWorld(true)
+      this.camera.updateMatrixWorld()
+      this.raycaster.setFromCamera(new THREE.Vector2(t.x / this.width * 2 - 1, 1 - t.y / this.height * 2), this.camera)
+      if (!this.raycaster.intersectObject(frame, true).length) return false
+      this.artDragFrame = {
+        frame, position: frame.position.clone(), quaternion: frame.quaternion.clone(), point: this.artDragPoint,
+        view: { orbitTarget: this.orbitTarget, wallYaw: this.wallYaw, yaw: this.yaw, elevation: this.elevation },
+        cameraPosition: this.camera.position.clone(), cameraRotation: this.camera.quaternion.clone()
+      }
     }
-    this.artDragFrame = this.artDragPoint = null
-    this.artPanAt = null
-    this.setData({ artMoving: false, artMovingKey: '',wallIndex:0 })
-    this.renderPreview()
+    if (!this.data.artMoving) {
+      const wallIndex = TRIAL_WALLS.indexOf(frame.userData.wallId) + 1
+      this.setTrialControls({ artMoving: true, artMovingKey: key, wallIndex })
+    }
+    return true
   },
-  // 落点只写本页副本，不调 storage.setArtPosition —— 试摆不写存档。
+  endTrialArtDrag(cancel) {
+    const saved = this.artDragFrame
+    this.artDragFrame = null
+    if (!saved) return
+    if (cancel) {
+      this.artDragPoint = saved.point
+      saved.frame.position.copy(saved.position)
+      saved.frame.quaternion.copy(saved.quaternion)
+      saved.frame.userData.wallId = saved.point?.wallId || this.baseArtPositions[this.data.artMovingKey]?.wallId || 'back'
+      Object.assign(this, saved.view)
+      this.camera.position.copy(saved.cameraPosition)
+      this.camera.quaternion.copy(saved.cameraRotation)
+      this.camera.updateMatrixWorld()
+    }
+    const wallIndex = TRIAL_WALLS.indexOf(saved.frame.userData.wallId) + 1
+    if (this.data.wallIndex !== wallIndex) this.setTrialControls({ wallIndex })
+  },
   commitTrialArt() {
-    const key = this.data.artMovingKey, point = this.artDragPoint
-    if (!key || !point) { this.cancelTrialArtDrag(); return wx.showToast({ title: '请选门窗、柜架之外的墙面空白处', icon: 'none' }) }
-    this.baseArtPositions = { ...this.baseArtPositions, [key]: point }
+    const key = this.data.artMovingKey
+    if (this.artDragPoint) this.baseArtPositions = { ...this.baseArtPositions, [key]: this.artDragPoint }
     this.artDragFrame = this.artDragPoint = null
-    this.artPanAt = null
-    this.setData({ artMoving: false, artMovingKey: '' })
-    this.refreshDecor()
-    this.renderPreview()
-    wx.showToast({ title: '试摆位置已调整（未保存）', icon: 'none' })
+    this.setTrialControls({ artMoving: false, artMovingKey: '' })
   },
   onWallTab(e) {
     if (!this.data.ready || !this.data.environment) return
-    if (!this.data.artMoving && !this.beginTrialArtDrag({x:this.width/2,y:this.height/2},true)) {
-      return wx.showToast({title:'先选一幅挂画',icon:'none'})
-    }
-    this.previewTrialArtAt({x:(Number(e.currentTarget.dataset.wall)+.5)*this.width/4,y:-22})
-  },
-  advanceTrialArtDrag() {
-    if (this.dragged && this.artDragLast) this.previewTrialArtAt(this.artDragLast)
+    const index = Number(e.currentTarget.dataset.wall)
+    if (!TRIAL_WALLS[index] || !this.data.movable || !this.data.placed) return wx.showToast({ title: '先选一幅挂画', icon: 'none' })
+    if (this.artDragPoint?.wallId === TRIAL_WALLS[index]) return this.onResetView()
+    if (!this.previewTrialArtAt(null, TRIAL_WALLS[index])) return wx.showToast({ title: '这面墙暂时放不下', icon: 'none' })
+    this.setTrialControls({ artMoving: true, artMovingKey: this.data.selected.key, wallIndex: index + 1 })
   },
   onToggleArtMove() {
     if (!this.data.ready || !this.data.environment) return
     if (this.data.artMoving) this.commitTrialArt()
-    else wx.showToast({ title: '点一下墙上的画开始挪位置', icon: 'none' })
+    else if (this.beginTrialArtDrag()) this.onResetView()
+    else wx.showToast({ title: '请先摆上挂画', icon: 'none' })
+  },
+  turnTrialCamera(deltaYaw, deltaPitch) {
+    const angles = this.camera.rotation
+    if (angles.order !== 'YXZ') angles.reorder('YXZ')
+    const yaw = THREE.MathUtils.euclideanModulo(angles.y - deltaYaw + Math.PI, 2 * Math.PI) - Math.PI
+    const pitch = THREE.MathUtils.clamp(angles.x - deltaPitch, -.86, .60)
+    this.camera.rotation.set(pitch, yaw, 0, 'YXZ')
+    this.camera.updateMatrixWorld()
   },
   onTouchStart(e) {
     if (!this.data.ready || !e.touches[0]) return
     if (e.touches.length > 1) {
-      if (this.data.artMoving) { this.ignorePinch=true; return }
+      if (this.artDragFrame) { this.ignorePinch = true; return }
       this.dragged = true
       this.pinchStart = { distance: this.touchDistance(e.touches), zoom: this.zoom || 1 }
       this.touchLast = null
@@ -415,14 +477,14 @@ Page({
     }
     if (this.pinchStart) return
     this.touchStart = this.touchLast = this.point(e.touches[0]); this.dragged = false
-    if (this.data.environment && !this.data.artMoving) this.beginTrialArtDrag(this.touchStart)
+    if (this.data.movable && this.touchStart) this.beginTrialArtDrag(this.touchStart)
   },
   onTouchMove(e) {
-    if (this.ignorePinch || (this.data.artMoving && e.touches.length>1)) return
+    if (this.ignorePinch || (this.artDragFrame && e.touches.length > 1)) return
     if (this.pinchStart) {
       if (e.touches.length > 1) {
         this.zoom = THREE.MathUtils.clamp(this.pinchStart.zoom * this.pinchStart.distance / this.touchDistance(e.touches), .8, 1.6)
-        if (this.data.viewPreset) this.setData({ viewPreset: '' })
+        if (this.data.viewPreset) this.setTrialControls({ viewPreset: '' })
         this.updateCamera()
       }
       return
@@ -430,10 +492,11 @@ Page({
     if (!this.touchLast || !e.touches[0]) return
     const point = this.point(e.touches[0])
     if (Math.hypot(point.x - this.touchStart.x, point.y - this.touchStart.y) > TAP_SLOP) this.dragged = true
-    if (this.data.artMoving) {
-      // 单指平移，明确拖到墙签时才换墙。
-      this.artDragLast = point
+    if (this.artDragFrame) {
+      this.artDragFrame.last = point
       this.advanceTrialArtDrag()
+    } else if (this.data.movable) {
+      this.turnTrialCamera((point.x - this.touchLast.x) * .0045, (point.y - this.touchLast.y) * .0045)
     } else if (this.dragged && !this.data.environment) {
       this.yaw -= (point.x - this.touchLast.x) * .008
       this.elevation = THREE.MathUtils.clamp(this.elevation + (point.y - this.touchLast.y) * .005, .28, 1.48)
@@ -447,7 +510,7 @@ Page({
       if(e.touches?.length && e.type!=='touchcancel')return
       this.ignorePinch=false
       this.touchStart=this.touchLast=null
-      if(e.type==='touchcancel')this.cancelTrialArtDrag()
+      this.endTrialArtDrag(true)
       return
     }
     if (this.pinchStart) {
@@ -456,11 +519,10 @@ Page({
       return
     }
     if (!this.touchLast) return
-    if (this.data.artMoving) {
-      this.artDragLast = null
-      if (e.type === 'touchcancel' || (this.dragged && !this.artDragPoint)) this.cancelTrialArtDrag()
-      else if (!this.dragged) this.commitTrialArt()
-      // 拖动中松手：保持挪位置模式，方便继续拖或用放大/缩小找位置
+    if (this.artDragFrame) {
+      this.endTrialArtDrag(e.type === 'touchcancel')
+    } else if (this.data.movable && this.dragged && this.data.viewPreset) {
+      this.setTrialControls({ viewPreset: '' })
     } else if (!this.data.environment && !this.dragged && e.type !== 'touchcancel') {
       this.scene.updateMatrixWorld(true)
       // 画布坐标转为射线坐标，命中后用蛋糕局部坐标试摆。
@@ -485,7 +547,10 @@ Page({
   startLoop() {
     if (!this.webglRenderer || this.stopLoop || this._disposed || this._hidden) return
     this.stopLoop = adapter.createLoop(this.canvas, () => {
-      try { this.renderPreview() } catch (error) {
+      try {
+        if (this.artDragFrame?.edgeSpeed) this.advanceTrialArtDrag()
+        this.renderPreview()
+      } catch (error) {
         if (this.stopLoop) this.stopLoop()
         this.stopLoop = null
         this.setData({ error: '预览暂时中断，点此重新加载' })
@@ -493,7 +558,12 @@ Page({
       }
     })
   },
-  onShow() { this._hidden = false; this.startLoop(); if (this.webglRenderer) this.resizeCanvas() },
+  onShow() {
+    this._hidden = false
+    if (this.pendingControls) this.setTrialControls({})
+    this.startLoop()
+    if (this.webglRenderer) this.resizeCanvas()
+  },
   onResize() { if (this.webglRenderer) this.resizeCanvas() },
   queueResize() {
     clearTimeout(this.resizeTimer)
@@ -505,7 +575,7 @@ Page({
     this.canvasRect = info
     if (this.width === info.width && this.height === info.height) return
     this.width = info.width; this.height = info.height
-    this.setData({ canvasWidth: info.width + 'px', canvasHeight: info.height + 'px' })
+    this.setTrialControls({ canvasWidth: info.width + 'px', canvasHeight: info.height + 'px' })
     this.webglRenderer.setSize(this.width, this.height, false)
     this.camera.aspect = this.width / this.height
     this.camera.updateProjectionMatrix()
@@ -516,7 +586,16 @@ Page({
     this.setData({ error: '', renderPaused: false })
     this.onResetView()
   },
-  onHide() { this.touchStart = this.touchLast = this.pinchStart = null; this.artDragLast = null; this._hidden = true; if (this.stopLoop) this.stopLoop(); this.stopLoop = null },
+  onHide() {
+    this.touchStart = this.touchLast = this.pinchStart = null
+    this.endTrialArtDrag(true)
+    this.ignorePinch = false
+    clearTimeout(this.controlsTimer)
+    this.controlsTimer = null
+    this._hidden = true
+    if (this.stopLoop) this.stopLoop()
+    this.stopLoop = null
+  },
   onUnload() {
     this._disposed = true; this.onHide()
     clearTimeout(this.resizeTimer)
