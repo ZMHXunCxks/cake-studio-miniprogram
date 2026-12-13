@@ -7,12 +7,12 @@
 <p align="center">在 3D 厨房接一张订单，从称第一克面粉到写下最后一句祝福。</p>
 
 <p align="center">
-  <a href="https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/R45.1/cake-studio-R45.1.zip"><strong>下载 R45.1 工程</strong></a> ·
+  <a href="https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/v1.3.1/cake-studio-v1.3.1.zip"><strong>下载 v1.3.1 工程</strong></a> ·
   <a href="#运行项目">运行项目</a> ·
   <a href="PROJECT_STATE.md">开发状态</a>
 </p>
 
-**R45.1 · 原生微信小程序**　Three.js 3D 厨房 · 本地存档 · 无需自建服务器
+**v1.3.1 · 原生微信小程序**　Three.js 3D 厨房 · 本地存档 · 无需自建服务器
 
 | 厨房布置 | 花嘴大小 | 水果点缀 |
 | :---: | :---: | :---: |
@@ -37,7 +37,7 @@
 
 ## 运行项目
 
-1. 登录有此私有仓库访问权限的 GitHub 账号，下载 [R45.1 小程序工程 ZIP](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/R45.1/cake-studio-R45.1.zip)，解压后找到 `project.config.json`。
+1. 登录有此私有仓库访问权限的 GitHub 账号，下载 [v1.3.1 小程序工程 ZIP](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/v1.3.1/cake-studio-v1.3.1.zip)，解压后找到 `project.config.json`。
 2. 打开[微信开发者工具](https://developers.weixin.qq.com/miniprogram/dev/devtools/download/)，选择**小程序**，导入包含该文件的目录。源码目录为 `miniprogram/`。
 3. 使用可用的普通小程序测试号，点「编译」。看到「蛋糕体验坊」后点「开始接单」或「继续制作」，检查厨房是否完整显示。
 

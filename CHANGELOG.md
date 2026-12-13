@@ -5,9 +5,9 @@
 
 ---
 
-## 2026-12-13 · R45.1 仓库更新
+## 2026-12-13 · v1.3.1 仓库更新
 
-[下载可导入的微信小程序工程](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/R45.1/cake-studio-R45.1.zip) · [查看 R45 产品快照](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/R45)
+[下载可导入的微信小程序工程](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/v1.3.1/cake-studio-v1.3.1.zip) · [查看 v1.3.0 产品快照](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/v1.3.0)
 
 本次整理首页、功能预览和版本入口。产品目录与 R45（`248b065`）保持一致，应用内版本仍为 `0.4.8`。
 
@@ -20,14 +20,16 @@
 
 ### 版本索引
 
+仓库标签统一采用 `v主版本.次版本.修订号`。R 编号保留为开发轮次。早期快照为 [v0.0.0](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/v0.0.0)，两个 CakeMini 启动包为 [v1.0.0](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/tag/v1.0.0) 和 [v1.1.0](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/tag/v1.1.0)。
+
 | 记录 | 主要内容 | 对应代码 |
 | --- | --- | --- |
-| R45 | 水果镶嵌、移除复原 | [R45](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/R45) |
+| R45 | 水果镶嵌、移除复原 | [v1.3.0](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/v1.3.0) |
 | R44 | 外层挤奶油 80% 放行 | 随 R45 保存 |
 | R43 | 称料单读数、中央装饰、移动挂画、外层配色 | 随 R45 保存 |
 | R42 | 部署和云存档方案 | 方案记录，未发布云存档 |
 | R41 后续界面更新 | 评分卡、背景装饰、顶面水果与花嘴三档 | 随 R45 保存 |
-| R41 | 实时称料、高清窗景和渲染优化 | [R41](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/R41) |
+| R41 | 实时称料、高清窗景和渲染优化 | [v1.2.0](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/v1.2.0) |
 | R40 | 面粉袋、奶油层切片、果酱与四墙选择 | 随 R41 保存 |
 | R39 | 主题与陈设、窗景及装饰细节 | [补充完成态](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/9956e817d1c3122eb47f6e444ce6ee58571587e6) |
 
