@@ -5,6 +5,40 @@
 
 ---
 
+## 2026-12-13 · R45.1 仓库更新
+
+[下载可导入的微信小程序工程](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/download/R45.1/cake-studio-R45.1.zip) · [查看 R45 产品快照](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/R45)
+
+本次整理首页、功能预览和版本入口。产品目录与 R45（`248b065`）保持一致，应用内版本仍为 `0.4.8`。
+
+### R41 至 R45 的玩法变化
+
+- 评分卡集中显示分数、金币与扣分原因。厨房布置采用圆角卡片，墙签随视角高亮，挪画时可在边缘转镜。
+- 称量精简为单读数，支持顶面水果点缀和三档花嘴。蛋糕中央可以摆放装饰，祝福文字和铭牌支持覆盖显示。
+- 外层挤奶油的放行门槛为 80%，抹平完成仍需 85%。早期要求挤满 100% 的断言已过时。
+- 水果可嵌入奶油花，撤销后花朵复原。[居中放置](docs/showcase/contact.png) · [偏移 12 mm](docs/showcase/offset.png)
+
+### 版本索引
+
+| 记录 | 主要内容 | 对应代码 |
+| --- | --- | --- |
+| R45 | 水果镶嵌、移除复原 | [R45](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/R45) |
+| R44 | 外层挤奶油 80% 放行 | 随 R45 保存 |
+| R43 | 称料单读数、中央装饰、移动挂画、外层配色 | 随 R45 保存 |
+| R42 | 部署和云存档方案 | 方案记录，未发布云存档 |
+| R41 后续界面更新 | 评分卡、背景装饰、顶面水果与花嘴三档 | 随 R45 保存 |
+| R41 | 实时称料、高清窗景和渲染优化 | [R41](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/R41) |
+| R40 | 面粉袋、奶油层切片、果酱与四墙选择 | 随 R41 保存 |
+| R39 | 主题与陈设、窗景及装饰细节 | [补充完成态](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/9956e817d1c3122eb47f6e444ce6ee58571587e6) |
+
+更早的记录见[提交历史](https://github.com/ZMHXunCxks/cake-studio-miniprogram/commits/main/)、[标签](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tags)和[早期版本说明](docs/版本与回退.md)。部分改动合并保存，没有单独发行包。
+
+### 验证范围
+
+本地完成称料、装饰与写字、画框移动、80% 放行及水果接触检查。R45 水果验证覆盖 144 个摆放组合和 48 项接触检查。尚未完成 R45 全流程真机验收或微信正式发布。
+
+---
+
 ## 厨房累积改动提交　2026-12-09
 
 **主题：第五轮备份之后的厨房工艺/视觉累积改动净结果，含回撤后的保留项。此条为工作区累积改动的如实提交记录，`app.js` 显示版本仍为 0.4.8（本次未改版本号）。**

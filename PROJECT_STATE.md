@@ -1,5 +1,29 @@
 # 蛋糕体验坊 · 项目状态
 
+## 当前基线 · 2026-12-13
+
+| 项目 | 状态 |
+| --- | --- |
+| 仓库发行版 | [R45.1](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases/tag/R45.1)，更新文档和下载入口 |
+| 产品回退点 | [R45 · 248b065](https://github.com/ZMHXunCxks/cake-studio-miniprogram/tree/R45)，应用内 `0.4.8` |
+| 运行方式 | 微信普通小程序，`compileType=miniprogram`，源码在 `miniprogram/` |
+| 发布状态 | GitHub 私有仓库工程，未在微信正式发布 |
+| 迁移状态 | 微信小游戏仍处于方案评估阶段，原项目继续用于小程序开发 |
+
+### 当前验证与限制
+
+- R45 的水果接触和撤销已通过本地验证，独立模型对照图可查看[居中放置](docs/showcase/contact.png)和[偏移 12 mm](docs/showcase/offset.png)。每张图的前两排为正面对比、后两排为俯视对比。模拟器历史截图仅供了解界面，R45 最新效果和性能还需真机核验。
+- 外层挤奶油达到 80% 可进入抹面，85% 抹平才可完成。旧测试中的 100% 要求已由 R44 更新。
+- 10 个主题中有 6 个可生成三种夹心，当前订单恢复校验只接受最多两种，重进时有换单风险。断点恢复以工序为单位。
+- 游戏进度存于本地，开发者工具中的不同账号和项目路径可能使用不同存储。重新导入前先备份本机进度。工程压缩包不携带个人进度。
+- 当前源码入口与小游戏入口不同。切换小游戏需单独适配启动、画布、交互和存档，勿直接替换正式小游戏 AppID。
+
+[更新日志](CHANGELOG.md) · [完整提交历史](https://github.com/ZMHXunCxks/cake-studio-miniprogram/commits/main/) · [历次发行版](https://github.com/ZMHXunCxks/cake-studio-miniprogram/releases)
+
+以下各节按原日期保留，记录当时的开发状态。
+
+---
+
 ## 2026-12-03 v3.1 视觉修缮（光照/转盘/抽屉/四件原料，未提交）
 
 - 备份：改动前 7 个源码文件在 `backups/pre-visual-polish-20261203/`；新增 `core/runtime-models.js`。
