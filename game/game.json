@@ -1,0 +1,10 @@
+{
+  "deviceOrientation": "portrait",
+  "showStatusBar": false,
+  "subpackages": [
+    {
+      "name": "storeImages",
+      "root": "store-images/"
+    }
+  ]
+}

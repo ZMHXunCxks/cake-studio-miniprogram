@@ -1,0 +1,47 @@
+{
+  "description": "猫语蛋糕DIY店",
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "cat-cake-diy",
+  "miniprogramRoot": "game/",
+  "libVersion": "3.18.0",
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "minified": true,
+    "ignoreUploadUnusedFiles": false,
+    "uploadWithSourceMap": false,
+    "postcss": false,
+    "compileWorklet": false,
+    "uglifyFileName": false,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "packOptions": {
+    "ignore": [],
+    "include": [
+      {
+        "value": "pages/kitchen/models/kitchen-kit.glb.br",
+        "type": "file"
+      },
+      {
+        "value": "pages/kitchen/models/kitchen-pixels.bin.br",
+        "type": "file"
+      }
+    ]
+  },
+  "simulatorPluginLibVersion": {},
+  "isGameTourist": true,
+  "editorSetting": {}
+}

@@ -1,0 +1,128 @@
+{
+  "bakery-walls-v3.webp": {
+    "target": "bakery-walls-v3.jpg",
+    "width": 2048,
+    "height": 1024,
+    "alpha": false,
+    "bytes": 216033
+  },
+  "bunting.webp": {
+    "target": "bunting.png",
+    "width": 768,
+    "height": 174,
+    "alpha": true,
+    "bytes": 29972
+  },
+  "cookie-crumbs.webp": {
+    "target": "cookie-crumbs.png",
+    "width": 256,
+    "height": 256,
+    "alpha": true,
+    "bytes": 117855
+  },
+  "floor-wood.webp": {
+    "target": "floor-wood.jpg",
+    "width": 1024,
+    "height": 1024,
+    "alpha": false,
+    "bytes": 77318
+  },
+  "fruit-toppings.webp": {
+    "target": "fruit-toppings.png",
+    "width": 256,
+    "height": 256,
+    "alpha": true,
+    "bytes": 98596
+  },
+  "mat-bread-atlas.webp": {
+    "target": "mat-bread-atlas.jpg",
+    "width": 512,
+    "height": 512,
+    "alpha": false,
+    "bytes": 93140
+  },
+  "mat-bread-normal.webp": {
+    "target": "mat-bread-normal.jpg",
+    "width": 1024,
+    "height": 1024,
+    "alpha": false,
+    "bytes": 57690
+  },
+  "mat-bread-r7-normal.webp": {
+    "target": "mat-bread-r7-normal.jpg",
+    "width": 512,
+    "height": 256,
+    "alpha": false,
+    "bytes": 25852
+  },
+  "mat-bread-r7-surface.webp": {
+    "target": "mat-bread-r7-surface.png",
+    "width": 256,
+    "height": 128,
+    "alpha": false,
+    "bytes": 8402
+  },
+  "mat-bread-r7.webp": {
+    "target": "mat-bread-r7.jpg",
+    "width": 512,
+    "height": 256,
+    "alpha": false,
+    "bytes": 45394
+  },
+  "mat-bread-surface.webp": {
+    "target": "mat-bread-surface.png",
+    "width": 256,
+    "height": 256,
+    "alpha": false,
+    "bytes": 5416
+  },
+  "mat-dessert-r8-normal.webp": {
+    "target": "mat-dessert-r8-normal.jpg",
+    "width": 256,
+    "height": 128,
+    "alpha": false,
+    "bytes": 10190
+  },
+  "mat-dessert-r8-surface.webp": {
+    "target": "mat-dessert-r8-surface.png",
+    "width": 256,
+    "height": 128,
+    "alpha": false,
+    "bytes": 10496
+  },
+  "mat-dessert-r8.webp": {
+    "target": "mat-dessert-r8.jpg",
+    "width": 512,
+    "height": 256,
+    "alpha": false,
+    "bytes": 44138
+  },
+  "mat-kraft.webp": {
+    "target": "mat-kraft.jpg",
+    "width": 512,
+    "height": 512,
+    "alpha": false,
+    "bytes": 18388
+  },
+  "mat-milk.webp": {
+    "target": "mat-milk.png",
+    "width": 1024,
+    "height": 512,
+    "alpha": false,
+    "bytes": 31522
+  },
+  "mat-wood.webp": {
+    "target": "mat-wood.jpg",
+    "width": 512,
+    "height": 512,
+    "alpha": false,
+    "bytes": 44655
+  },
+  "reference-plant-v2.webp": {
+    "target": "reference-plant-v2.png",
+    "width": 512,
+    "height": 768,
+    "alpha": true,
+    "bytes": 87350
+  }
+}

@@ -1,0 +1,6 @@
+/build/
+/node_modules/
+project.private.config.json
+*.pem
+*.key
+*.log
